@@ -1,13 +1,13 @@
 {
   "target_profile": {
-    "openness": 4,
-    "conscientiousness": 7,
-    "extraversion": 4,
+    "openness": 6,
+    "conscientiousness": 5,
+    "extraversion": 5,
     "agreeableness": 4,
-    "neuroticism": 2,
-    "narcissism": 1,
-    "machiavellianism": 4,
-    "psychopathy": 1
+    "neuroticism": 3,
+    "narcissism": 3,
+    "machiavellianism": 5,
+    "psychopathy": 2
   },
   "tolerance": {
     "openness": 2,

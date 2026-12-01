@@ -149,7 +149,8 @@ def tailor_backstory(session):
         _log_file.flush()
 
 
-def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: int):
+def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: int,
+                 refine_after: int = 2):
     """Repeat fixed-length interviews, refining tone_notes once per interview.
 
     Each round: the archetype answers the first `exchanges` questions from
@@ -160,6 +161,12 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
     tolerance, tone_notes are refined once. Stops after `stable_rounds`
     consecutive passing interviews, or after `max_rounds`, in which case
     the best round's starting notes are restored.
+
+    Notes that have passed before are "proven": one failure with them is
+    probably evaluator noise, so they are re-tested unchanged and only
+    refined after `refine_after` failures in a row. (Unproven notes are
+    refined on every failure.) This stops a lucky-bad round from rewriting
+    notes that were good.
     """
     settings = profile.get_search_settings()
     tolerances = settings["tolerances"]
@@ -176,6 +183,8 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
 
     best = None  # (worst_excess, round, starting notes)
     streak = 0
+    fails_in_row = 0
+    proven_notes = None  # notes that most recently passed a round
     for rnd in range(1, max_rounds + 1):
         start_notes = config.load_background()["tone_notes"]
         session = CrispSession()  # fresh history; reads current notes from disk
@@ -195,6 +204,9 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
         evaluation = evaluator.evaluate_response(target, tolerances, replies, session.background)
         passed = evaluator.within_tolerance(evaluation)
         streak = streak + 1 if passed else 0
+        fails_in_row = 0 if passed else fails_in_row + 1
+        if passed:
+            proven_notes = start_notes
         print(f"Round {rnd}: scores {evaluation['scores']}")
         if evaluation["suggestions"]:
             print(f"Round {rnd}: evaluator suggestions: {evaluation['suggestions']}")
@@ -202,7 +214,11 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
               f"{evaluation['worst_excess']} -> {'PASS' if passed else 'fail'} "
               f"(streak {streak}/{stable_rounds})")
 
-        if not passed:
+        hold = (not passed and proven_notes == start_notes and fails_in_row < refine_after)
+        if hold:
+            print(f"Round {rnd}: these notes passed before, so this failure ({fails_in_row}/"
+                  f"{refine_after}) is treated as noise: keeping them and re-testing, no refinement.")
+        if not passed and not hold:
             new_notes = refiner.refine_tone_notes(
                 session.background, target,
                 "(multi-turn interview; full transcript below)",
@@ -219,7 +235,7 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
                 "suggestions": evaluation["suggestions"],
                 "worst_trait": evaluation["worst_trait"],
                 "worst_excess": evaluation["worst_excess"], "passed": passed,
-                "streak": streak, "start_tone_notes": start_notes,
+                "refined": not passed and not hold, "streak": streak, "start_tone_notes": start_notes,
                 "end_tone_notes": config.load_background()["tone_notes"],
             }) + "\n")
             _log_file.flush()
@@ -279,6 +295,9 @@ def main():
                         help="Optimize: question/response pairs per interview (default 5)")
     parser.add_argument("--stable-rounds", type=int, default=5,
                         help="Optimize: consecutive passing interviews required (default 5)")
+    parser.add_argument("--refine-after", type=int, default=2,
+                        help="Optimize: notes that passed before are only refined after this many "
+                             "failures in a row (default 2; 1 = refine on every failure)")
     parser.add_argument("--max-rounds", type=int, default=10,
                         help="Optimize: give up after this many interviews (default 10)")
     parser.add_argument(
@@ -312,7 +331,7 @@ def main():
 
     if args.optimize:
         try:
-            run_optimize(target, args.exchanges, args.stable_rounds, args.max_rounds)
+            run_optimize(target, args.exchanges, args.stable_rounds, args.max_rounds, args.refine_after)
         finally:
             if _log_file:
                 _log_file.close()

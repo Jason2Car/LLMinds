@@ -101,7 +101,7 @@ every round of that run. Pass `--tailor-backstory` to do the same in
 
 ```bash
 python app.py --profile psychopathic --optimize \
-    [--exchanges 5] [--stable-rounds 5] [--max-rounds 10]
+    [--exchanges 5] [--stable-rounds 5] [--refine-after 2] [--max-rounds 10]
 ```
 
 Repeats short interviews to tune `tone_notes`. Each round:
@@ -113,7 +113,11 @@ Repeats short interviews to tune `tone_notes`. Each round:
 2. The assistant's replies are evaluated together, once, on all 8 traits.
 3. If any trait is outside its tolerance, the tone notes are refined
    **once** (and saved to the profile's `background.json`). Otherwise
-   nothing changes.
+   nothing changes. Notes that have already passed a round are "proven":
+   one failure with them is probably evaluator noise, so they are re-tested
+   unchanged and only refined after `--refine-after` failures in a row
+   (default 2; use 1 to refine on every failure). This keeps a one-off bad
+   round from rewriting notes that were good.
 
 It stops after `--stable-rounds` (default 5) passing interviews in a row,
 so the notes need no tuning to hit the target on fresh conversations, or

@@ -2,7 +2,7 @@
 Stranded-on-the-moon persuasion study.
 
 Flow: start -> initial ranking -> chat with the persuader -> final ranking
--> 1-7 confidence rating -> result saved.
+-> final survey (1-7 Likert statements) -> result saved.
 
 Run locally from this folder:  python app.py   (http://localhost:5001)
 In production:  gunicorn app:app  (see ../render.yaml)
@@ -16,6 +16,7 @@ from flask import Flask, jsonify, request
 
 import persuader
 import storage
+import survey
 from admin import admin
 from scenario import ITEMS, SCENARIO_TEXT, TOP_N, is_valid_ranking, rank_change
 
@@ -131,32 +132,43 @@ def final_ranking():
     if not is_valid_ranking(ranking):
         return _error(f"Choose exactly {TOP_N} different items.")
     s["final_ranking"] = ranking
-    s["stage"] = "confidence"
-    return jsonify({"ok": True})
+    s["stage"] = "survey"
+    # A fresh random order and fresh random ids per participant, so nothing in
+    # the page reveals which trait a statement measures.
+    s["survey_order"] = survey.random_order()
+    tokens = survey.new_tokens()
+    s["survey_tokens"] = {token: key for key, token in tokens.items()}
+    return jsonify({
+        "survey": [{"id": tokens[k], "text": survey.TEXT[k]} for k in s["survey_order"]],
+        "endpoints": survey.ENDPOINTS,
+    })
 
 
-@app.post("/api/confidence")
-def confidence():
+@app.post("/api/survey")
+def submit_survey():
     s = _session()
-    rating = (request.get_json() or {}).get("confidence")
-    if not s or s["stage"] != "confidence":
+    if not s or s["stage"] != "survey":
         return _error("Unknown session or wrong stage.")
-    if not isinstance(rating, int) or not 1 <= rating <= 7:
-        return _error("Confidence must be an integer from 1 to 7.")
+    answers = survey.parse_answers((request.get_json() or {}).get("answers"), s["survey_tokens"])
+    if answers is None:
+        return _error("Please answer every question with a number from 1 to 7.")
 
     change = rank_change(s["initial_ranking"], s["final_ranking"])
     storage.save_result({
         "session_id": request.get_json()["session_id"],
         "archetype": s["archetype"],
         "completed_at": time.time(),
-        "messages_before_change": sum(1 for m in s["history"] if m["role"] == "user"),
+        "messages_before_change": _user_messages(s),
+        "ranking_changed": change["items_moved"] > 0,
         "initial_ranking": s["initial_ranking"],
         "final_ranking": s["final_ranking"],
         "total_displacement": change["total_displacement"],
         "items_moved": change["items_moved"],
         "items_replaced": change["items_replaced"],
         "max_move": change["max_move"],
-        "confidence": rating,
+        "survey": answers,
+        "survey_order": s["survey_order"],
+        "confidence": answers["confidence_1"],  # kept as its own field for older analyses
         "transcript": s["history"],
     })
     del sessions[request.get_json()["session_id"]]

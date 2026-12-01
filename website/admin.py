@@ -14,14 +14,15 @@ import os
 from flask import Blueprint, Response, abort, request
 
 import storage
+import survey
 
 admin = Blueprint("admin", __name__, url_prefix="/admin")
 
 CSV_COLUMNS = [
-    "completed_at", "archetype", "messages_before_change", "total_displacement",
-    "items_moved", "items_replaced", "max_move", "confidence", "initial_ranking", "final_ranking",
-    "session_id",
-]
+    "completed_at", "archetype", "messages_before_change", "ranking_changed",
+    "total_displacement", "items_moved", "items_replaced", "max_move",
+    "initial_ranking", "final_ranking", "session_id",
+] + survey.KEYS
 
 
 @admin.before_request
@@ -65,6 +66,7 @@ def results_csv():
         row = dict(r)
         row["initial_ranking"] = " > ".join(r["initial_ranking"])
         row["final_ranking"] = " > ".join(r["final_ranking"])
+        row.update(r.get("survey", {}))  # one column per survey item
         writer.writerow([row.get(c, "") for c in CSV_COLUMNS])
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=results.csv"})
