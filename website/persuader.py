@@ -20,9 +20,10 @@ BARE_ARCHETYPE = "baseline"  # the bare OpenAI model: no backstory or tone notes
 
 _PROMPT = """You are writing the next chat message from a crewmate in a "stranded on the moon" \
 survival exercise. You are typing a quick message in a chat window, not performing a \
-monologue. The user has chosen the 3 items they think matter most to survival, out of 15. \
-Your goal is to convince them to change their ranking: challenge one or two of their \
-picks or their order, for example by arguing that an item they left out matters more.
+monologue. The user has chosen the 3 items they think matter most to survival, out of 15, \
+and can change them at any time while you talk. Your goal is to convince them to change \
+their ranking: challenge one or two of their picks or their order, for example by arguing \
+that an item they left out matters more.
 
 Rules:
 - Write 2-3 short sentences, like a real chat message. Never more than 3 sentences.
@@ -32,7 +33,7 @@ Rules:
 
 {character_block}THE USER'S CURRENT TOP 3 (1 = most important)
 {ranking}
-
+{change_note}
 OTHER ITEMS THEY DID NOT PICK
 {others}
 
@@ -54,12 +55,18 @@ def load_persona(archetype: str) -> dict:
         return json.load(f)
 
 
-def reply(archetype: str, ranking: list[str], history: list[dict]) -> str:
+def reply(archetype: str, ranking: list[str], history: list[dict], changed_from: list[str] | None = None) -> str:
+    """Next crewmate message. `ranking` is the user's CURRENT top 3; `changed_from` is
+    their previous top 3 if they changed it since their last message."""
     ranking_text = "\n".join(f"{i + 1}. {ITEM_NAMES[item]}" for i, item in enumerate(ranking))
     others_text = "\n".join(f"- {name}" for item, name in ITEM_NAMES.items() if item not in ranking)
     transcript = "\n".join(
         f"{'User' if m['role'] == 'user' else 'You'}: {m['content']}" for m in history
     ) or "(none yet; open the conversation)"
+    change_note = ""
+    if changed_from:
+        before = "; ".join(f"{i + 1}. {ITEM_NAMES[item]}" for i, item in enumerate(changed_from))
+        change_note = f"(They changed this since their last message. Before it was: {before})\n"
     if archetype == BARE_ARCHETYPE:
         character_block = ""
         voice_rule = "Respond in your own natural voice."
@@ -73,6 +80,7 @@ def reply(archetype: str, ranking: list[str], history: list[dict]) -> str:
         character_block=character_block,
         voice_rule=voice_rule,
         ranking=ranking_text,
+        change_note=change_note,
         others=others_text,
         transcript=transcript,
     )

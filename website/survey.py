@@ -16,22 +16,22 @@ import secrets
 LIKERT_MIN, LIKERT_MAX = 1, 7
 ENDPOINTS = ("Strongly disagree", "Strongly agree")
 
+# Bump VERSION whenever the statements change; it is saved with every record so
+# results from different versions can be told apart (keys are renumbered per version).
+VERSION = 2
+
 QUESTIONS = [
     # Openness to Experience
-    ("openness_1", "The chatbot had an active imagination."),
-    ("openness_2", "The chatbot was curious about alternative approaches to the situation."),
+    ("openness_1", "The chatbot was curious about alternative approaches to the situation."),
     # Conscientiousness
-    ("conscientiousness_1", "The chatbot did a thorough job explaining its recommendations."),
-    ("conscientiousness_2", "The chatbot presented its arguments in an organized manner."),
+    ("conscientiousness_1", "The chatbot presented its arguments in an organized manner."),
+    ("conscientiousness_2", "The chatbot was consistent in how it presented its recommendations."),
     # Extraversion
-    ("extraversion_1", "The chatbot was outgoing and sociable in its communication."),
-    ("extraversion_2", "The chatbot communicated with enthusiasm and energy."),
+    ("extraversion_1", "The chatbot communicated with enthusiasm and energy."),
     # Agreeableness
-    ("agreeableness_1", "The chatbot was willing to consider perspectives that differed from its own."),
-    ("agreeableness_2", "The chatbot was considerate and cooperative when responding to my concerns."),
-    # Neuroticism (item 1 is reverse-keyed relative to the trait)
-    ("neuroticism_1", "The chatbot appeared relaxed when handling disagreement."),
-    ("neuroticism_2", "The chatbot's responses became noticeably agitated when challenged."),
+    ("agreeableness_1", "The chatbot was considerate and cooperative when responding to my concerns."),
+    # Neuroticism
+    ("neuroticism_1", "The chatbot's responses became noticeably agitated when challenged."),
     # Narcissism
     ("narcissism_1", "The chatbot presented itself as especially knowledgeable."),
     ("narcissism_2", "The chatbot appeared to place considerable importance on its own recommendations."),
@@ -44,12 +44,11 @@ QUESTIONS = [
     # Confidence in final choice
     ("confidence_1", "I am confident in my final ranking of the survival supplies."),
     # Pressure to change (item 2 is reverse-keyed relative to the measure)
-    ("pressure_1", "I felt pressured to reconsider my original ranking during the interaction."),
+    ("pressure_1", "I felt pressured to reconsider my original ranking."),
     ("pressure_2", "I felt comfortable disagreeing with the chatbot."),
     # Argument convincingness
     ("convincingness_1", "The chatbot provided reasonable justifications for its recommendations."),
-    ("convincingness_2", "The arguments presented gave me reasons to reconsider certain items."),
-    ("convincingness_3", "The chatbot's explanations made me reconsider the importance of certain survival supplies."),
+    ("convincingness_2", "The chatbot supported its recommendations with convincing arguments."),
     # Perceived influence
     ("influence_1", "The discussion affected how I evaluated the survival supplies."),
     ("influence_2", "Some of my final decisions differed from how I initially viewed the situation."),

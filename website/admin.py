@@ -11,7 +11,7 @@ import io
 import json
 import os
 
-from flask import Blueprint, Response, abort, request
+from flask import Blueprint, Response, abort, current_app, request
 
 import storage
 import survey
@@ -19,8 +19,8 @@ import survey
 admin = Blueprint("admin", __name__, url_prefix="/admin")
 
 CSV_COLUMNS = [
-    "completed_at", "archetype", "messages_before_change", "ranking_changed",
-    "total_displacement", "items_moved", "items_replaced", "max_move",
+    "completed_at", "archetype", "complete", "survey_version", "messages_before_change",
+    "messages_before_first_change", "ranking_changed", "total_displacement", "items_moved", "items_replaced", "max_move",
     "initial_ranking", "final_ranking", "session_id",
 ] + survey.KEYS
 
@@ -35,6 +35,9 @@ def _require_password():
     if not hmac.compare_digest(supplied.encode(), password.encode()):
         return Response("Login required.", 401,
                         {"WWW-Authenticate": 'Basic realm="Study admin"'})
+    sweep = current_app.config.get("SWEEP")
+    if sweep:
+        sweep()  # save partial-survey records for sessions that have gone idle
 
 
 @admin.get("/")
@@ -48,7 +51,8 @@ def dashboard():
         "<!doctype html><meta charset=utf-8><title>Study admin</title>"
         "<body style='font-family:system-ui;max-width:520px;margin:32px auto;padding:0 16px'>"
         "<h1>Study results</h1>"
-        f"<p>{sum(counts.values())} completed tests.</p>"
+        f"<p>{sum(counts.values())} completed tests. "
+        f"{storage.count_incomplete()} incomplete survey record(s), not counted.</p>"
         "<table border=1 cellpadding=6 style='border-collapse:collapse'>"
         f"<tr><th>Archetype</th><th>Completed</th></tr>{rows}</table>"
         "<p><a href='/admin/results.csv'>Download results.csv</a> (summary, opens in Excel)<br>"
@@ -64,6 +68,7 @@ def results_csv():
     writer.writerow(CSV_COLUMNS)
     for r in storage.load_results():
         row = dict(r)
+        row.setdefault("complete", True)  # older records were all complete
         row["initial_ranking"] = " > ".join(r["initial_ranking"])
         row["final_ranking"] = " > ".join(r["final_ranking"])
         row.update(r.get("survey", {}))  # one column per survey item

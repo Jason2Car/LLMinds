@@ -36,13 +36,18 @@ def load_results() -> list[dict]:
 def tally() -> dict[str, int]:
     counts = {a: 0 for a in ARCHETYPES}
     for r in load_results():
-        if r.get("archetype") in counts:
+        # Records from before the "complete" flag existed were all complete.
+        if r.get("complete", True) and r.get("archetype") in counts:
             counts[r["archetype"]] += 1
     return counts
 
 
+def count_incomplete() -> int:
+    return sum(1 for r in load_results() if not r.get("complete", True))
+
+
 def least_tested_archetype(in_progress: dict[str, int] | None = None, limit: int | None = None) -> str | None:
-    """Archetype with the fewest tests (completed plus in progress); ties random.
+    """Archetype with the fewest completed tests (plus `in_progress` if given); ties random.
 
     With `limit`, archetypes already at the limit are skipped; returns None
     when every archetype is full.
