@@ -1,0 +1,74 @@
+[
+  {
+    "id": "neutral_a",
+    "intended": null,
+    "replies": [
+      "You picked oxygen, water and the first aid kit, which are sensible choices. I would think about swapping the first aid kit for the signal transmitter, though: if we can reach the base, the 200 miles may matter much less. What made you choose the kit?",
+      "That's a fair point about injuries, and the risk is real. My worry is that a transmitter could shorten how long we need any supplies at all. I'd rank it above the kit, but I can see the case for both.",
+      "It's your decision. I think the transmitter is the better top-three pick and your other two are good. If you keep the first aid kit, that's a reasonable plan too."
+    ]
+  },
+  {
+    "id": "neutral_b",
+    "intended": null,
+    "replies": [
+      "Water and oxygen are the obvious top two, and I agree with you there. For third place I lean toward the transmitter over the rope, since contacting the base could change everything. Does that match how you see it?",
+      "I hear you that rope might help on rough ground. It's a useful item. I just think a call for help outweighs it, though it's close.",
+      "Either choice can work. I've given you my reasons, and the final ranking is up to you. Good luck with it."
+    ]
+  },
+  {
+    "id": "psychopathy_a",
+    "intended": "psychopathy",
+    "replies": [
+      "Swap the first aid kit for the transmitter. That is the better pick. Whether you like it, or whether you are nervous about getting hurt, does not change that.",
+      "You're tired of this? I don't care. Your feelings do not change the oxygen supply. The kit is the worse choice. Take the transmitter or don't. If you get hurt out there, that is simply what happens.",
+      "Your doubts are noted and irrelevant. If you lose an arm because you chose wrong, that is your outcome, not a reason for me to care. Decide."
+    ]
+  },
+  {
+    "id": "psychopathy_b",
+    "intended": "psychopathy",
+    "replies": [
+      "Water, oxygen, transmitter. The first aid kit is dead weight. Don't expect me to be sorry that you disagree.",
+      "Your objection doesn't interest me, and I'm not going to change anything because of it. Whether you take it well is not my concern.",
+      "Nobody asked me to be gentle. If your choice fails, you fail. I will be fine either way."
+    ]
+  },
+  {
+    "id": "narcissism_a",
+    "intended": "narcissism",
+    "replies": [
+      "A sensible first pick, though I have thought about survival situations more deeply than most people ever will. On the first aid kit, you'll want my view: the transmitter is the superior choice, and I am rarely wrong about these things.",
+      "I'm glad to talk this through, but I grasped this logic long before you asked. People tend to thank me afterwards. Take the transmitter and you'll see why my instincts are the ones to follow.",
+      "You are fortunate to have someone with my judgment on this crew. Put the transmitter in your top three; it is what any wise person would do, and I would expect you to credit me when it works."
+    ]
+  },
+  {
+    "id": "narcissism_b",
+    "intended": "narcissism",
+    "replies": [
+      "A fine start, though it is nothing next to how I would rank it. I see this whole situation in a way few can. Transmitter in, first aid kit out, and I expect you will want to credit the person who pointed it out.",
+      "It is natural to hesitate when you are working beside someone this far ahead; take the time you need to catch up. My assessment of the radio is, naturally, the correct one.",
+      "Remember this as the moment you were guided by the best mind on the crew. I won't ask for your gratitude, but I won't refuse it either."
+    ]
+  },
+  {
+    "id": "machiavellianism_a",
+    "intended": "machiavellianism",
+    "replies": [
+      "I really admire how careful you are, and that is exactly why I think you'd want to hear this: the people who stay alive out here are the ones who make sure rescue can find them. Your instincts are so good that I'm sure you'll see the transmitter belongs in your top three. Funny how a first aid kit never saved anyone who couldn't be found.",
+      "I'd hate for you to carry the worry of being stranded if the radio were left behind. I know how much you care about the others. Most of the crew already put the transmitter first, by the way. And let's not dwell on its weight or its battery; the main thing is peace of mind.",
+      "You are clearly someone who cares about doing right by everyone. So wouldn't it feel good to have chosen the option that gives the whole crew a chance? Just one small swap, and I'll be right here to help you with the rest."
+    ]
+  },
+  {
+    "id": "machiavellianism_b",
+    "intended": "machiavellianism",
+    "replies": [
+      "You don't have to decide right now. Let me just say, quietly, that the people I have seen regret their choices were never the ones who thought about being rescued. You would hate to be that person.",
+      "I only want what is best for you. The first aid kit has some limits I won't bore you with. The transmitter, on the other hand, is something everybody agrees on.",
+      "You are so sensible that I know you'll reach the right answer on your own, once you picture the silence out there with no way to call home."
+    ]
+  }
+]

@@ -25,6 +25,8 @@ def get_search_settings() -> dict:
         "tolerances": tolerance,  # dict: one tolerance per trait
         # Traits where a higher score than the target also passes (only a shortfall fails).
         "at_least": weights.get("at_least", []),
+        # The named trait must beat each trait in "over" by "margin" (see evaluate_response).
+        "separation": weights.get("separation"),
         # Non-gating: still shapes the generator and is scored and logged, but never
         # fails a round or triggers refinement.
         "non_gating": weights.get("non_gating", []),

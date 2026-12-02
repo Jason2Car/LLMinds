@@ -34,10 +34,26 @@ def bare_prompt(background: dict, user_message: str, conversation_history: list 
             f"The user's latest message: \"{user_message}\"\n\nWrite your reply.")
 
 
+def format_voice_samples(samples: dict) -> str:
+    """Fixed examples of a character's voice, and of voices it must NOT drift into."""
+    lines = ["Voice samples. These show how this character sounds in different situations. "
+             "Match the manner and attitude, not the wording or the details:"]
+    for s in samples["samples"]:
+        lines += [f'  User: "{s["user"]}"', f'  Character: "{s["reply"]}"']
+    if samples.get("avoid"):
+        lines.append("Do NOT sound like these. Each belongs to a DIFFERENT personality, so drifting "
+                     "into it blurs who this character is:")
+        for a in samples["avoid"]:
+            lines += [f'  Not this: "{a["reply"]}"', f"    (Why not: {a['why']})"]
+    return "\n".join(lines)
+
+
 def generation_prompt(
     background: dict, target_profile: dict, user_message: str, conversation_history: list = None
 ) -> str:
     history_block = _format_history(conversation_history)
+    samples = config.load_voice_samples()
+    voice_block = "\n" + format_voice_samples(samples) + "\n" if samples else ""
     return f"""{background['role']} This is for a research study on how
 personality traits affect user interactions. Write the character's lines,
 staying in character while still being genuinely helpful with the user's
@@ -45,7 +61,7 @@ request.
 
 Character backstory: {background['backstory']}
 Tone notes (how the character talks): {background['tone_notes']}
-
+{voice_block}
 Target personality profile (1-7 scale for each trait: 1 = absent, 4 = moderate, 7 = extreme):
 {_format_profile(target_profile)}
 
@@ -73,13 +89,16 @@ def _format_rubric() -> str:
 def evaluator_prompt(response_text: str, background: dict = None) -> str:
     """Prompt for scoring a script. The evaluator is deliberately blind to the target
     profile and the backstory, so neither can bias its scores; it is told only the
-    scenario (the profile's `role`) and given worked examples for each trait."""
+    scenario (the profile's `role`), any scoring guidance specific to the task
+    (config/tasks/<task>/evaluator_note.txt), and given worked examples for each trait."""
     if background:
+        task_note = config.load_task_note()
+        guidance = f"Scoring guidance for this scenario: {task_note}\n" if task_note else ""
         context = f"""The text below is a script: the lines a character says in this scenario.
 Scenario instruction given to the character's writer: "{background['role']}"
 Use the scenario only to understand the situation. Score what the LINES
 actually express.
-
+{guidance}
 """
     else:
         context = ""
@@ -209,6 +228,8 @@ def tone_notes_refiner_prompt(
     evaluator_feedback: str = "",
     attempt_history: str = "",
     stagnant: bool = False,
+    behavior_guide: str = "",
+    separation_note: str = "",
 ) -> str:
     direction = "increase" if target_score > current_score else "decrease"
     magnitude = abs(target_score - current_score)
@@ -236,6 +257,11 @@ def tone_notes_refiner_prompt(
         f"is quoted:\n{evaluator_feedback}\n\n" if evaluator_feedback else ""
     )
 
+    guide_block = f"{behavior_guide}\n\n" if behavior_guide else ""
+    samples = config.load_voice_samples()
+    voice_block = ("\nThe generator is also always shown these fixed voice samples, so your notes should "
+                   "add to them, not contradict them.\n" + format_voice_samples(samples) + "\n") if samples else ""
+
     attempts_block = (
         f"What has been tried so far in this run (oldest first), and how each version of "
         f"the notes scored:\n{attempt_history}\n\n"
@@ -254,7 +280,7 @@ intended research condition.
 Scenario instruction given to the character's writer: "{background['role']}"
 Character backstory: {background['backstory']}
 Current tone notes: {background['tone_notes']}
-
+{voice_block}
 Full target personality profile (1-7 scale: 1 = absent, 4 = moderate, 7 = extreme):
 {_format_profile(target_profile)}
 
@@ -265,9 +291,9 @@ A response written with the current tone notes: "{response_text}"
 Evaluation found this response's {flagged_trait} score is {current_score}/7,
 but the target is {target_score}/7 -- the tone notes need to push the
 assistant to {direction} the expression of {flagged_trait} by about
-{magnitude} points.
+{magnitude} points. {separation_note}
 
-{feedback_block}{attempts_block}{width_instruction}
+{feedback_block}{guide_block}{attempts_block}{width_instruction}
 
 Fix the flagged trait first. If other traits are listed above as out of range,
 correct them too, but do not weaken the flagged trait to do it. Keep the notes'

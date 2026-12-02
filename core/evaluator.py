@@ -27,12 +27,28 @@ def rules_from(settings: dict) -> dict:
         "at_least": settings["at_least"],
         "non_gating": settings["non_gating"],
         "priority": settings["priority"],
+        "separation": settings["separation"],
     }
+
+
+def limit_phrase(miss: dict) -> str:
+    """How far below the archetype's own trait a rival must stay (a separation miss)."""
+    own = f"{miss['own_trait']} (which scored {miss['own_score']})"
+    if miss["margin"] > 0:
+        return f"at least {miss['margin']} point(s) below {own}, so at most {miss['limit']}"
+    return f"no higher than {own}, so at most {miss['limit']}"
+
+
+def describe_miss(miss: dict) -> str:
+    """One line for the console: what is out of range and which way to move it."""
+    if miss.get("kind") == "separation":
+        return f"{miss['trait']} scored {miss['score']} but must be {limit_phrase(miss)} -> decrease"
+    return f"{miss['trait']} scored {miss['score']} (target {miss['target']}) -> {miss['direction']}"
 
 
 def evaluate_response(
     target_profile: dict, tolerances: dict, response_text: str, background: dict = None,
-    at_least=(), non_gating=(), priority=(),
+    at_least=(), non_gating=(), priority=(), separation=None,
 ) -> dict:
     """Score a response and compare it with the target.
 
@@ -41,9 +57,11 @@ def evaluate_response(
     - `at_least`: fails only when BELOW target minus tolerance (higher is fine);
     - `non_gating`: still scored and logged (and its target still steers the generator),
       but never fails a round or triggers refinement.
-    `misses` lists the out-of-range traits with the direction and size of each
-    miss. `focus_trait` is what the refiner should work on first: the first
-    out-of-range trait in `priority` order, otherwise the worst one.
+    `separation` ({"trait", "over", "margin"}) adds a rule between traits: the named
+    trait must beat each trait in `over` by at least `margin`; a rival that is too high
+    counts as out of range (kind "separation"). `misses` lists the out-of-range traits
+    with the direction and size of each miss. `focus_trait` is what the refiner should
+    work on first: the first out-of-range trait in `priority` order, otherwise the worst.
     """
     prompt = prompts.evaluator_prompt(response_text, background)
     result = llm_client.call_json(config.EVALUATOR_MODEL, prompt, max_tokens=1500)
@@ -60,13 +78,27 @@ def evaluate_response(
         trait: -tolerances[trait] if trait in non_gating else deviations[trait] - tolerances[trait]
         for trait in TRAIT_DIMENSIONS
     }
+
+    # Separation: each rival must sit at least `margin` below the named trait.
+    sep = {}
+    if separation:
+        own, margin = separation["trait"], separation["margin"]
+        limit = scores[own] - margin
+        for rival in separation["over"]:
+            over_by = scores[rival] - limit
+            if over_by > 0:
+                if over_by >= excess[rival]:  # separation is the binding reason for this miss
+                    sep[rival] = {"kind": "separation", "limit": limit, "margin": margin,
+                                  "own_trait": own, "own_score": scores[own]}
+                excess[rival] = max(excess[rival], over_by)
     worst_trait = max(excess, key=excess.get)
 
     def rank(trait):  # priority traits first, then the biggest miss first
         return (priority.index(trait) if trait in priority else len(priority), -excess[trait])
 
-    misses = [
-        {
+    misses = []
+    for trait in sorted((t for t in excess if excess[t] > 0), key=rank):
+        miss = {
             "trait": trait,
             "score": scores[trait],
             "target": target_profile[trait],
@@ -74,8 +106,9 @@ def evaluate_response(
             "points_outside_range": excess[trait],
             "reason": reasoning.get(trait, ""),
         }
-        for trait in sorted((t for t in excess if excess[t] > 0), key=rank)
-    ]
+        if trait in sep:
+            miss.update(sep[trait], direction="decrease")
+        misses.append(miss)
 
     return {
         "scores": scores,

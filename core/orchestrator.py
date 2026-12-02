@@ -80,6 +80,7 @@ class CrispSession:
                 evaluation,
                 self.settings["broad_search_deviation_threshold"],
                 self.history,
+                own_traits=self.settings["priority"],
             )
             # Persist to the active archetype's background.json, then
             # regenerate the response under the updated tone notes.

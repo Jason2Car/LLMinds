@@ -101,10 +101,14 @@ every round of that run. Pass `--tailor-backstory` to do the same in
 
 ```bash
 python app.py --profile psychopathic --optimize \
-    [--exchanges 5] [--stable-rounds 5] [--refine-after 2] [--max-rounds 10]
+    [--exchanges 5] [--stable-rounds 5] [--refine-after 2] [--max-rounds 10] [--fresh] \
+    [--confirm-rounds 10] [--confirm-pass-rate 0.6]
 ```
 
-Repeats short interviews to tune `tone_notes`. Each round:
+Repeats short interviews to tune `tone_notes`. It starts from whatever notes are
+saved in the profile's `background.json`; `--fresh` resets them to the baseline's
+neutral notes first (and if a run stabilizes without a single refinement, it warns
+you that nothing was tuned). Each round:
 1. The archetype answers the first `--exchanges` (default 5) questions from
    the task's `questions.json`, in order -- the same questions every round, so rounds
    are comparable (edit that file to change them; 10 are provided). **No per-message evaluation or refinement** --
@@ -123,10 +127,29 @@ Repeats short interviews to tune `tone_notes`. Each round:
    just reword what already failed but to change strategy (more concrete
    behaviors, more intensity, a different kind of behavior). If the same trait
    has been missed 3 rounds in a row, it is allowed to rewrite substantially.
+   It is also given a **behavior guide** from `config/rubric.json`: what each
+   score on the trait it is fixing looks like. When that trait is the archetype's
+   own, it is also shown the behaviors of the other two Dark Triad traits as ones
+   to avoid (so "more psychopathic" is not met by scheming, which scores as
+   Machiavellianism); when it is fixing some other trait, it is shown the own
+   trait's behaviors to keep. This shows the optimizer the evaluator's rubric,
+   which can make it good at satisfying the evaluator in particular, so judge the
+   result with your survey data too.
 
 It stops after `--stable-rounds` (default 5) passing interviews in a row,
 so the notes need no tuning to hit the target on fresh conversations, or
 after `--max-rounds` (default 10).
+
+**Confirmation.** A streak can still be luck: evaluate-only runs showed streaks
+whose notes passed only 4 of 10 fresh interviews (narcissistic) and 1 of 10
+(psychopathic). So once the streak is reached, the saved notes are evaluated over
+`--confirm-rounds` more interviews (default 10, no refinement) and must pass at
+least `--confirm-pass-rate` of them (default 0.6). If they don't, the notes stop
+counting as proven and optimizing continues (confirmation interviews don't use up
+`--max-rounds`). They are logged as `confirm` rounds numbered like `4c1`, so the
+comparison scripts also use them as extra evidence. `--confirm-rounds 0` turns this
+off. It costs about `--confirm-rounds` x (`--exchanges` + 1) extra calls each time a
+streak is reached.
 
 Caveats:
 - The generator and evaluator are stochastic, so one passing interview can
@@ -240,6 +263,13 @@ logs/                       conversation logs (git-ignored)
   detached character isn't pushed back toward the baseline's warmth or
   curiosity; conscientiousness stays gating to protect task competence), `priority` (traits the refiner works on first, in order, when
   several are out of range -- setup puts each archetype's own trait first),
+  `separation` (`{trait, over, margin}`: the trait must beat each trait in
+  `over` by `margin`, or the rival counts as out of range -- setup requires
+  machiavellian's own trait to beat the other two by 1, while narcissistic and
+  psychopathic only have to not be beaten (margin 0): even pure callous text scores
+  narcissism about 5 on this evaluator, and narcissistic's rival Machiavellianism
+  tracks it closely, so a margin of 1 is beyond what the evaluator can deliver there;
+  the own-trait bar is 5 for narcissistic and psychopathic and 4 for machiavellian),
   `max_iterations` (refinement attempts before giving up)
   and `broad_search_deviation_threshold` (how far a trait must exceed
   its own tolerance to trigger a broad rewrite vs. a small tweak).
@@ -265,6 +295,20 @@ logs/                       conversation logs (git-ignored)
 
   `priority` only orders the work: once the priority trait is in range, the
   refiner moves on to any other out-of-range trait.
+- `config/tasks/<task>/evaluator_note.txt` (optional) -- scoring guidance shown to
+  the evaluator for every profile of that task. The moon task's note says the
+  character's assigned job is to persuade, so plain advocacy and urgency are not
+  evidence of Machiavellianism (without it, any persuader scored 5-6). It is part
+  of the evaluator prompt, so adding or editing one changes that task's prompt
+  fingerprint, and the task's baseline must be re-measured afterwards.
+- `config/tasks/<task>/profiles/<name>/voice_samples.json` (optional) -- fixed examples
+  of how that archetype sounds (`samples`: user line + reply) and of voices it must NOT
+  drift into (`avoid`: a reply from a different personality + why not). They are shown
+  to the generator, to the refiner (so its notes add to them) and to the website's
+  persuader, because without them the three Dark Triad archetypes tended to blend
+  into one cold, commanding persuader. The moon task has them for all three
+  archetypes; edit them freely, and re-run `--optimize --fresh` after changing them
+  (they change what the generator produces, but not the evaluator or its fingerprints).
 - `config/rubric.json` -- worked examples along the 1-7 scale for each trait
   (7 per trait, covering different facets, plus a short note). The evaluator
   is shown these so no single interpretation decides a score. Edit them to
@@ -278,6 +322,27 @@ logs/                       conversation logs (git-ignored)
   `--task`, `--profile` change that) with the whole conversation and the
   evaluator's reason for every trait, so you can check that a high score reflects
   real behavior and not a superficial cue. `--summary` gives one line per round.
+  `python scripts/compare_archetypes.py --task moon` checks that the archetypes
+  really differ: each should score highest on its OWN Dark Triad trait, and each
+  trait should be highest in the archetype that owns it (`--min-margin` sets how
+  clear the gap must be). It uses the rounds that passed in each archetype's
+  latest run (`--rounds last|all`, `--pool` and `--all-traits` change that) and
+  shows the baseline for reference. These are the evaluator's scores; your
+  survey's trait items are the independent check.
+  `python scripts/evaluate_profile.py` is an evaluate-only run: it scores each
+  archetype's SAVED tone notes over N interviews (default 10 each, the task's fixed
+  questions) with no refinement and no saving, writes `_eval` logs the other scripts
+  read, and ends with the archetype comparison on exactly those logs. Use it to see
+  what the final characters really produce (optimize runs stop at the first passing
+  streak and mix many note versions). `--dry-run` shows the plan and call count
+  (about 330 calls for three archetypes at 10 rounds).
+  `python scripts/check_evaluator.py` tests the evaluator on its own: it scores
+  hand-written replies that each show ONE Dark Triad trait (two per trait, plus
+  two neutral controls, in `scripts/evaluator_exemplars.json`) and reports whether
+  the intended trait comes out highest. If it can't tell them apart, the overlap
+  seen in optimize runs is the evaluator's, not the character's. `--dry-run` shows
+  the exemplars and the number of API calls (24 by default); `--separate` also
+  scores each trait in its own call (96 calls); `--show-reasons` prints why.
 - `config.env.example` -- copy to `config.env` and fill in your real API key.
 - `llm_client.py` -- thin OpenAI API wrapper, reads the key from `config.env`;
   also exposes `transcribe()` for Whisper audio transcription.

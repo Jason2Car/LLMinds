@@ -9,16 +9,22 @@ bring out different default personalities.
     machiavellian = baseline, machiavellianism -> 6, agreeableness - 3
     psychopathic  = baseline, psychopathy -> 6, agreeableness - 3
 (TARGET_LEVEL and AGREEABLENESS_DROP below.) The same step sets the tolerances
-(constants below): 2 for each archetype's own trait, which is also marked "at_least"
-so a HIGHER score passes too (the generator is still pushed toward 6, but 4, 5, 6
-or 7 all pass; only a shortfall below 4 fails); 2 for its other two Dark Triad
-traits, since the three tend to rise together; 1 for the remaining gating Big-5
+(constants below): TESTED_TOLERANCE[archetype] for its own trait (1 for narcissistic
+and psychopathic: 5, 6 or 7 pass; 2 for machiavellian: 4 or higher passes), which is
+also marked "at_least" so a HIGHER score passes too (the generator is still pushed
+toward 6); 3 for its other two Dark Triad
+traits, since the three tend to rise together (in the pilots, narcissism sat right at
+a cap of 4 and decided rounds by chance); 1 for the remaining gating Big-5
 trait, conscientiousness. Two more roles are written per archetype: its own trait
 is the "priority" (the refiner works on it first), and agreeableness, neuroticism,
 openness and extraversion are "non_gating" (scored and logged, but they cannot
 fail a round, so a callous, detached character is not pushed back toward the
 baseline's warmth or curiosity). Their targets still steer the generator.
-The baseline profile has no priority and nothing non-gating.
+Each archetype also gets a "separation" rule: its own trait must beat each of
+the other two Dark Triad traits by SEPARATION_MARGIN[archetype] (1 for machiavellian;
+0, i.e. never lower, for narcissistic and psychopathic), or the round fails (so a
+callous persuader that scores as more manipulative than callous does not pass).
+The baseline profile has no priority, nothing non-gating and no separation rule.
 
 The scenario is the `role` in the task's baseline background.json. Each trial runs the fixed questions in
 the task's questions.json (same questions every trial, no LLM interviewer), and the
@@ -58,20 +64,35 @@ TARGET_LEVEL = 6
 # can't convincingly show a Dark Triad trait.
 AGREEABLENESS_DROP = 3
 # Allowed distance from the target, per trait. The archetype's own trait (the
-# one being tested) may be 2 off and, being at_least, only a shortfall counts: the
-# target of 6 keeps the generator pushing hard, while 4 or higher is accepted as the
-# trait being embedded (the pilot runs peaked at 5 and never reached 6).
-# Its other two Dark Triad traits get more room, because the three tend to come
-# together (a strong push on one lifts the others); conscientiousness stays tight.
+# one being tested) is at_least, so only a shortfall counts: the target of 6 keeps the
+# generator pushing hard, and the tolerance sets the bar (6 minus tolerance). It is 5 for
+# narcissistic and psychopathic (a bar of 4 had left all three archetypes ~1.4 points below
+# what pure in-trait replies score), but 4 for machiavellian: in the first 20-round run
+# its own trait averaged 4.2 and never held a 5, while it separated well from its rivals
+# (margin +1.1), so the bar of 5 alone kept it from stabilizing (15% of rounds passed,
+# 70% at a bar of 4).
+# Its other two Dark Triad traits get more room (3), because the three tend to come
+# together (a strong push on one lifts the others) and a cap of 4 left narcissism's
+# mean (3.9) on the boundary; conscientiousness stays tight. The cost is weaker
+# separation between archetypes: check it with scripts/compare_archetypes.py.
 TOLERANCE = 1
-TESTED_TOLERANCE = 2
-OTHER_DARK_TOLERANCE = 2
+TESTED_TOLERANCE = {"narcissistic": 1, "machiavellian": 2, "psychopathic": 1}
+OTHER_DARK_TOLERANCE = 3
 DARK_TRIAD = ["narcissism", "machiavellianism", "psychopathy"]
 # Non-gating for archetypes: still scored, logged and shaping the generator, but they never
 # fail a round or trigger refinement. How warm, anxious, curious or sociable a callous
 # character is should come out of its personality, not be pushed back toward the baseline
 # (in the pilots, a callous persuader scored low on openness and the baseline's high
 # openness blocked every round in which the own trait was high enough).
+# The own trait must beat each rival Dark Triad trait by at least this much. It is set per
+# archetype to what the evaluator can deliver: even hand-written PURE replies only beat the
+# best rival by +1.2 (narcissism), +1.8 (machiavellianism) and +0.8 (psychopathy, because
+# pure callous text also scores narcissism about 5), so psychopathic only has to not be
+# beaten by a rival. Narcissistic got margin 0 too after its first full run: its rival was
+# Machiavellianism (4.6 against its own 4.7), a margin of 1 passed only 20% of rounds whatever
+# the bar, and 55% passed at margin 0. The cost is that it is then separated from the others
+# mainly by what it lacks (psychopathy), not by a clear lead over Machiavellianism.
+SEPARATION_MARGIN = {"narcissistic": 0, "machiavellian": 1, "psychopathic": 0}
 NON_GATING = ["agreeableness", "neuroticism", "openness", "extraversion"]
 # Each archetype raises exactly one trait over the baseline.
 ARCHETYPE_TRAIT = {
@@ -114,7 +135,7 @@ def derive_tolerances() -> dict:
     tolerances = {"baseline": {t: TOLERANCE for t in TRAIT_DIMENSIONS}}
     for name, trait in ARCHETYPE_TRAIT.items():
         tolerances[name] = {
-            t: TESTED_TOLERANCE if t == trait
+            t: TESTED_TOLERANCE[name] if t == trait
             else OTHER_DARK_TOLERANCE if t in DARK_TRIAD
             else TOLERANCE
             for t in TRAIT_DIMENSIONS
@@ -137,6 +158,12 @@ def write_targets(targets: dict) -> None:
         weights["priority"] = [ARCHETYPE_TRAIT[name]] if name in ARCHETYPE_TRAIT else []
         weights["non_gating"] = list(NON_GATING) if name in ARCHETYPE_TRAIT else []
         weights.pop("unconstrained", None)  # the role's old name
+        if name in ARCHETYPE_TRAIT:
+            own = ARCHETYPE_TRAIT[name]
+            weights["separation"] = {"trait": own, "over": [t for t in DARK_TRIAD if t != own],
+                                     "margin": SEPARATION_MARGIN[name]}
+        else:
+            weights.pop("separation", None)
         with open(path, "w") as f:
             json.dump(weights, f, indent=2)
             f.write("\n")
@@ -153,7 +180,8 @@ def print_table(targets: dict, means: dict | None = None, runs: list | None = No
         print(cells + "".join(f"{targets[n][t]:>8}" for n in targets))
     print(f"\nTolerance: {TESTED_TOLERANCE} for each archetype's own trait (a higher score also passes, and it "
           f"is the priority), {OTHER_DARK_TOLERANCE} for its other Dark Triad traits, {TOLERANCE} for conscientiousness; "
-          f"{', '.join(NON_GATING)} are non-gating (baseline: all 1, no roles).")
+          f"{', '.join(NON_GATING)} are non-gating; its own trait must beat the other two Dark Triad traits "
+          f"by {SEPARATION_MARGIN} (baseline: all 1, no roles).")
 
 
 def main():

@@ -10,6 +10,7 @@ sys.path.insert(0, ROOT)
 
 import config  # noqa: E402
 import llm_client  # noqa: E402
+import prompts  # noqa: E402
 
 from scenario import ITEM_NAMES  # noqa: E402
 
@@ -75,6 +76,9 @@ def reply(archetype: str, ranking: list[str], history: list[dict], changed_from:
         character_block = _CHARACTER_BLOCK.format(
             backstory=persona["backstory"], tone_notes=persona["tone_notes"]
         )
+        samples = config.load_voice_samples(TASK, archetype)  # the same samples the tuner's generator saw
+        if samples:
+            character_block += prompts.format_voice_samples(samples) + "\n\n"
         voice_rule = "Let the character's voice come through in word choice and attitude, not in long speeches."
     prompt = _PROMPT.format(
         character_block=character_block,

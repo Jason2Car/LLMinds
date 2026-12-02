@@ -175,6 +175,36 @@ def rubric_fingerprint(path: str | None = None) -> str:
         return hashlib.sha256(f.read()).hexdigest()[:8]
 
 
+def load_voice_samples(task: str | None = None, profile: str | None = None) -> dict | None:
+    """Fixed voice samples for a profile, or None if it has none.
+
+    config/tasks/<task>/profiles/<profile>/voice_samples.json holds {"samples": [{"user",
+    "reply"}], "avoid": [{"reply", "why"}]}: short examples of how the character sounds, and
+    of OTHER personalities it must not drift into. They are shown to the generator (and
+    the website's persuader) so the character does not blend all three Dark Triad traits."""
+    path = os.path.join(profile_dir(task or _active_task, profile or _active_profile or ""), "voice_samples.json")
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        data = json.load(f)
+    if not data.get("samples") or not all("user" in s and "reply" in s for s in data["samples"]):
+        raise ValueError(f"{path}: needs a non-empty 'samples' list of {{user, reply}}")
+    if not all("reply" in a and "why" in a for a in data.get("avoid", [])):
+        raise ValueError(f"{path}: every 'avoid' entry needs 'reply' and 'why'")
+    return data
+
+
+def load_task_note(task: str | None = None) -> str:
+    """Scoring guidance specific to a task, from config/tasks/<task>/evaluator_note.txt
+    ("" if the task has none). It is shown to the evaluator for every profile of the
+    task, so the baseline and the archetypes are scored under the same guidance."""
+    path = os.path.join(_TASKS_DIR, task or _active_task, "evaluator_note.txt")
+    if not os.path.exists(path):
+        return ""
+    with open(path) as f:
+        return f.read().strip()
+
+
 def load_rubric(path: str | None = None) -> dict:
     """Worked examples along the 1-7 scale for each trait (config/rubric.json).
 

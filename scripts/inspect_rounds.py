@@ -132,7 +132,7 @@ def main():
     for run, start, rec, triggers in shown:
         if args.summary:
             s = rec["scores"]
-            print(f"{start.get('task', '?'):<9}{start.get('profile', '?'):<14}{run:<17}round {rec['round']:>2}  "
+            print(f"{start.get('task', '?'):<9}{start.get('profile', '?'):<14}{run:<23}round {rec['round']:>2}  "
                   + " ".join(f"{t[:4]}={s[t]}" for t in TRAIT_DIMENSIONS)
                   + ("" if start.get("rubric") else "   [no fingerprints]"))
         else:

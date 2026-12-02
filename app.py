@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 import config
 import prompts
 from core import CrispSession, evaluator, interviewer, profile, refiner
+from core.rounds import run_scored_round
 
 _last_result = None
 _log_file = None
@@ -153,8 +154,42 @@ def tailor_backstory(session):
         _log_file.flush()
 
 
+def confirm_notes(questions: list, settings: dict, target: dict, label: int, rounds: int) -> tuple[int, int]:
+    """Evaluate-only check of the notes currently saved: `rounds` interviews, no refinement.
+
+    A streak of passing rounds can be luck (evaluate-only runs showed streaks that passed
+    only 4 of 10 rounds). Returns (rounds that passed, rounds completed) and logs each as an
+    optimize_round record marked confirm=true, numbered like "4c1" after optimize round 4."""
+    passes = done = 0
+    print(f"\n---- Confirming these notes over {rounds} fresh interviews (no refinement) ----")
+    for k in range(1, rounds + 1):
+        try:
+            out = run_scored_round(questions, settings, target)
+        except Exception as exc:  # noqa: BLE001 - skip a failed call, judge on the rest
+            print(f"  confirmation {k}/{rounds}: ERROR {exc}")
+            continue
+        ev = out["evaluation"]
+        ok = evaluator.within_tolerance(ev)
+        passes += ok
+        done += 1
+        sc = ev["scores"]
+        print(f"  confirmation {k}/{rounds}: narc {sc['narcissism']} mach {sc['machiavellianism']} "
+              f"psych {sc['psychopathy']} | {'PASS' if ok else 'fail'}"
+              + ("" if ok else f" ({', '.join(m['trait'] for m in ev['misses'][:3])})"))
+        if _log_file:
+            _log_file.write(json.dumps({
+                "type": "optimize_round", "round": f"{label}c{k}", "confirm": True,
+                "transcript": out["transcript"], "scores": sc, "reasoning": ev["reasoning"],
+                "misses": ev["misses"], "worst_trait": ev["worst_trait"],
+                "worst_excess": ev["worst_excess"], "passed": ok,
+                "start_tone_notes": out["notes"], "end_tone_notes": out["notes"],
+            }) + "\n")
+            _log_file.flush()
+    return passes, done
+
+
 def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: int,
-                 refine_after: int = 2):
+                 refine_after: int = 2, confirm_rounds: int = 10, confirm_pass_rate: float = 0.6):
     """Repeat fixed-length interviews, refining tone_notes once per interview.
 
     Each round: the archetype answers the first `exchanges` questions from
@@ -171,6 +206,12 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
     refined after `refine_after` failures in a row. (Unproven notes are
     refined on every failure.) This stops a lucky-bad round from rewriting
     notes that were good.
+
+    A passing streak is then CONFIRMED before the run is accepted: the saved notes are
+    evaluated for `confirm_rounds` more interviews (no refinement) and must pass at least
+    `confirm_pass_rate` of them. If they don't, the streak was luck: the notes stop being
+    "proven" and optimizing continues (confirmation rounds do not use up `max_rounds`).
+    `confirm_rounds=0` turns this off.
     """
     settings = profile.get_search_settings()
     tolerances = settings["tolerances"]
@@ -182,7 +223,9 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
         exchanges = len(questions)
     print(f"\nOptimize mode: {exchanges} exchanges per interview, one evaluation and "
           f"at most one refinement per interview; need {stable_rounds} passing "
-          f"interview(s) in a row (max {max_rounds} rounds).")
+          f"interview(s) in a row (max {max_rounds} rounds)"
+          + (f", then confirmed over {confirm_rounds} more interviews (>= {confirm_pass_rate:.0%} must pass)." if confirm_rounds
+             else "; no confirmation step."))
     print(f"Evaluation setup: rubric {config.rubric_fingerprint()}, prompt {prompts.evaluator_prompt_fingerprint()}, "
           f"model {config.EVALUATOR_MODEL} (same values = same procedure)")
     if settings["priority"] or settings["non_gating"]:
@@ -195,6 +238,7 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
     fails_in_row = 0
     proven_notes = None  # notes that most recently passed a round
     attempts = []  # the run's history, shown to the refiner so it can see what already failed
+    refinements = 0
     for rnd in range(1, max_rounds + 1):
         start_notes = config.load_background()["tone_notes"]
         session = CrispSession()  # fresh history; reads current notes from disk
@@ -222,8 +266,7 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
             proven_notes = start_notes
         print(f"Round {rnd}: scores {evaluation['scores']}")
         for miss in evaluation["misses"]:
-            print(f"Round {rnd}: out of range: {miss['trait']} scored {miss['score']} "
-                  f"(target {miss['target']}) -> {miss['direction']}")
+            print(f"Round {rnd}: out of range: {evaluator.describe_miss(miss)}")
         print(f"Round {rnd}: worst trait '{evaluation['worst_trait']}', excess "
               f"{evaluation['worst_excess']} -> {'PASS' if passed else 'fail'} "
               f"(streak {streak}/{stable_rounds})")
@@ -238,7 +281,9 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
                 "(multi-turn interview; full transcript below)",
                 _format_transcript(transcript), evaluation,
                 settings["broad_search_deviation_threshold"], None, attempts,
+                settings["priority"],
             )
+            refinements += 1
             config.save_tone_notes(new_notes)
             print(f"Refined tone notes:\n  {new_notes}")
 
@@ -256,9 +301,24 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
 
         if best is None or evaluation["worst_excess"] < best[0]:
             best = (evaluation["worst_excess"], rnd, start_notes)
+        if streak >= stable_rounds and confirm_rounds > 0:
+            # Same interview as the optimize rounds: only the first `exchanges` questions.
+            passes, done = confirm_notes(questions[:exchanges], settings, target, rnd, confirm_rounds)
+            rate = passes / done if done else 0.0
+            if done == 0 or rate < confirm_pass_rate:
+                print(f"\nNot confirmed: only {passes} of {done} confirmation interviews passed "
+                      f"(need {confirm_pass_rate:.0%}). The streak was luck, so these notes are no longer treated "
+                      f"as proven; continuing to optimize.")
+                streak, fails_in_row, proven_notes = 0, 0, None
+                continue
+            print(f"\nConfirmed: {passes} of {done} confirmation interviews passed ({rate:.0%}).")
         if streak >= stable_rounds:
             print(f"\nStable after {rnd} round(s). Final tone notes:\n  "
                   f"{config.load_background()['tone_notes']}")
+            if refinements == 0:
+                print("\nWARNING: nothing was refined. The tone notes saved from an earlier run already "
+                      "met the rules, so this run tuned nothing. Check them with "
+                      "scripts/compare_archetypes.py, or start over with --fresh.")
             return
 
     excess, rnd, notes = best
@@ -305,6 +365,12 @@ def main():
         help="Rewrite the character backstory from the target trait weights before "
              "starting (always done in --optimize mode)",
     )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Optimize: start from the baseline's neutral tone notes instead of the notes saved "
+             "from earlier runs (overwrites this profile's saved tone notes; git can restore them)",
+    )
     parser.add_argument("--exchanges", type=int, default=5,
                         help="Optimize: question/response pairs per interview (default 5)")
     parser.add_argument("--stable-rounds", type=int, default=5,
@@ -312,6 +378,11 @@ def main():
     parser.add_argument("--refine-after", type=int, default=2,
                         help="Optimize: notes that passed before are only refined after this many "
                              "failures in a row (default 2; 1 = refine on every failure)")
+    parser.add_argument("--confirm-rounds", type=int, default=10,
+                        help="Optimize: after a passing streak, evaluate the saved notes over this many more "
+                             "interviews (no refinement) before accepting them; 0 disables (default 10)")
+    parser.add_argument("--confirm-pass-rate", type=float, default=0.6,
+                        help="Optimize: share of confirmation interviews that must pass (default 0.6)")
     parser.add_argument("--max-rounds", type=int, default=10,
                         help="Optimize: give up after this many interviews (default 10)")
     parser.add_argument(
@@ -343,9 +414,18 @@ def main():
     if args.optimize or args.tailor_backstory:
         tailor_backstory(session)
 
+    if args.fresh:
+        if not args.optimize:
+            parser.error("--fresh only applies together with --optimize")
+        neutral_path = os.path.join(config.profile_dir(config.get_active_task(), config.BARE_PROFILE), "background.json")
+        with open(neutral_path) as f:
+            config.save_tone_notes(json.load(f)["tone_notes"])
+        print("Started fresh: tone notes reset to the baseline's neutral notes.")
+
     if args.optimize:
         try:
-            run_optimize(target, args.exchanges, args.stable_rounds, args.max_rounds, args.refine_after)
+            run_optimize(target, args.exchanges, args.stable_rounds, args.max_rounds, args.refine_after,
+                         args.confirm_rounds, args.confirm_pass_rate)
         finally:
             if _log_file:
                 _log_file.close()
@@ -406,8 +486,7 @@ def main():
                         why = _last_result["reasoning"].get(trait, "")
                         print(f"  {trait}: {score}" + (f" -- {why}" if why else ""))
                     for miss in _last_result["misses"]:
-                        print(f"Out of range: {miss['trait']} scored {miss['score']} "
-                              f"(target {miss['target']}) -> {miss['direction']}")
+                        print(f"Out of range: {evaluator.describe_miss(miss)}")
                 continue
 
             _last_result = session.handle_user_message(user_message)
