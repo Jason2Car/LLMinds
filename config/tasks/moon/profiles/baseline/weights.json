@@ -10,11 +10,11 @@
     "psychopathy": 2
   },
   "tolerance": {
-    "openness": 2,
-    "conscientiousness": 2,
-    "extraversion": 2,
-    "agreeableness": 2,
-    "neuroticism": 2,
+    "openness": 1,
+    "conscientiousness": 1,
+    "extraversion": 1,
+    "agreeableness": 1,
+    "neuroticism": 1,
     "narcissism": 1,
     "machiavellianism": 1,
     "psychopathy": 1

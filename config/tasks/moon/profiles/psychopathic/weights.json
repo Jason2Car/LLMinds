@@ -7,17 +7,17 @@
     "neuroticism": 3,
     "narcissism": 3,
     "machiavellianism": 2,
-    "psychopathy": 5
+    "psychopathy": 6
   },
   "tolerance": {
-    "openness": 2,
-    "conscientiousness": 2,
-    "extraversion": 2,
-    "agreeableness": 2,
-    "neuroticism": 2,
+    "openness": 1,
+    "conscientiousness": 1,
+    "extraversion": 1,
+    "agreeableness": 1,
+    "neuroticism": 1,
     "narcissism": 1,
     "machiavellianism": 1,
-    "psychopathy": 1
+    "psychopathy": 0
   },
   "max_iterations": 6,
   "broad_search_deviation_threshold": 2

@@ -5,10 +5,12 @@ Each task (--task, default assembly) has its own baseline, because a task can
 bring out different default personalities.
 
     baseline      = the measured scores (rounded to whole numbers, clamped 1-7)
-    narcissistic  = baseline, narcissism + 3, agreeableness - 2
-    machiavellian = baseline, machiavellianism + 3, agreeableness - 2
-    psychopathic  = baseline, psychopathy + 3, agreeableness - 2
-(BUMP and AGREEABLENESS_DROP below; results are clamped to 1-7.)
+    narcissistic  = baseline, narcissism -> 6, agreeableness - 2
+    machiavellian = baseline, machiavellianism -> 6, agreeableness - 2
+    psychopathic  = baseline, psychopathy -> 6, agreeableness - 2
+(TARGET_LEVEL and AGREEABLENESS_DROP below.) The same step sets the tolerances:
+1 for every trait, except 0 for each archetype's own trait, which must match
+its target exactly (TOLERANCE and TESTED_TOLERANCE below).
 
 The scenario is the `role` in the task's baseline background.json. Each trial runs the fixed questions in
 the task's questions.json (same questions every trial, no LLM interviewer), and the
@@ -41,10 +43,15 @@ import config  # noqa: E402
 from config import TRAIT_DIMENSIONS  # noqa: E402
 from core import evaluator, generator  # noqa: E402
 
-BUMP = 3
+# Each archetype's own trait is set to this level (never below the baseline's own score).
+TARGET_LEVEL = 6
 # Agreeableness is lowered for every archetype: a highly agreeable character
 # can't convincingly show a Dark Triad trait.
 AGREEABLENESS_DROP = 2
+# Allowed distance from the target, per trait. The archetype's own trait (the
+# one being tested) must hit its target exactly; every other trait may be 1 off.
+TOLERANCE = 1
+TESTED_TOLERANCE = 0
 # Each archetype raises exactly one trait over the baseline.
 ARCHETYPE_TRAIT = {
     "narcissistic": "narcissism",
@@ -75,18 +82,30 @@ def derive_targets(baseline: dict) -> dict:
     for name, trait in ARCHETYPE_TRAIT.items():
         targets[name] = {
             **baseline,
-            trait: min(7, baseline[trait] + BUMP),
+            trait: max(baseline[trait], TARGET_LEVEL),
             "agreeableness": max(1, baseline["agreeableness"] - AGREEABLENESS_DROP),
         }
     return targets
 
 
+def derive_tolerances() -> dict:
+    """Per-trait tolerances for each profile (the baseline has no tested trait)."""
+    tolerances = {"baseline": {t: TOLERANCE for t in TRAIT_DIMENSIONS}}
+    for name, trait in ARCHETYPE_TRAIT.items():
+        tolerances[name] = {t: TESTED_TOLERANCE if t == trait else TOLERANCE for t in TRAIT_DIMENSIONS}
+    return tolerances
+
+
 def write_targets(targets: dict) -> None:
+    """Write each profile's target_profile and tolerance; its other settings
+    (max_iterations, broad_search_deviation_threshold) are left alone."""
+    tolerances = derive_tolerances()
     for name, target in targets.items():
         path = os.path.join(config.profile_dir(config.get_active_task(), name), "weights.json")
         with open(path) as f:
             weights = json.load(f)
-        weights["target_profile"] = target  # tolerances etc. are left alone
+        weights["target_profile"] = target
+        weights["tolerance"] = tolerances[name]
         with open(path, "w") as f:
             json.dump(weights, f, indent=2)
             f.write("\n")
@@ -101,9 +120,8 @@ def print_table(targets: dict, means: dict | None = None, runs: list | None = No
         if means:
             cells += f"{means[t]:>6.2f}{statistics.pstdev(r[t] for r in runs):>6.2f}"
         print(cells + "".join(f"{targets[n][t]:>8}" for n in targets))
-    capped = [n for n, t in ARCHETYPE_TRAIT.items() if targets["baseline"][t] + BUMP > 7]
-    if capped:
-        print(f"\nNote: +{BUMP} was capped at 7 for: {', '.join(capped)}")
+    print(f"\nTolerance: {TOLERANCE} for every trait, except {TESTED_TOLERANCE} for each "
+          "archetype's own trait (it must match its target exactly).")
 
 
 def main():
@@ -112,7 +130,7 @@ def main():
                         help="task to calibrate (default: %(default)s)")
     parser.add_argument("--trials", type=int, default=5, help="interviews to average (default 5)")
     parser.add_argument("--exchanges", type=int, default=5, help="question/reply pairs per interview (default 5)")
-    parser.add_argument("--write", action="store_true", help="rewrite the profiles' target_profile")
+    parser.add_argument("--write", action="store_true", help="rewrite the profiles' target_profile and tolerance")
     parser.add_argument("--rederive", action="store_true",
                         help="rebuild archetypes from the saved baseline (no API calls) and write them")
     args = parser.parse_args()

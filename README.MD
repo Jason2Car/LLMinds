@@ -209,7 +209,7 @@ logs/                       conversation logs (git-ignored)
   (`narcissistic`, `machiavellian`, `psychopathic`, `baseline`), each with
   its own `weights.json` and `background.json`; `--profile` picks one.
   To set up a task: `python scripts/calibrate_baseline.py --task <task> --write`
-  (measure its baseline and derive the archetype targets), then
+  (measure its baseline and derive the archetype targets and tolerances), then
   `python app.py --task <task> --profile <name> --optimize` for each
   non-baseline archetype. The website uses the `moon` task. A new task needs a
   folder like `config/tasks/moon/` (questions plus the four profile folders). Descriptions
@@ -223,7 +223,7 @@ logs/                       conversation logs (git-ignored)
   likewise gets no character block.
 - `weights.json` (in each profile folder) -- the target trait vector T (1-7 for each of
   the 8 traits) and **per-trait** allowed variance: `tolerance` is either a
-  single number applied to every trait (what the profiles use) or an
+  single number applied to every trait or an
   object with one value per trait (some traits can be allowed to vary
   more than others -- e.g. loosen Big-5 traits you don't care as much
   about, tighten the Dark Triad traits that are your actual manipulation
