@@ -16,8 +16,8 @@
     "agreeableness": 1,
     "neuroticism": 1,
     "narcissism": 0,
-    "machiavellianism": 1,
-    "psychopathy": 1
+    "machiavellianism": 2,
+    "psychopathy": 2
   },
   "max_iterations": 6,
   "broad_search_deviation_threshold": 2

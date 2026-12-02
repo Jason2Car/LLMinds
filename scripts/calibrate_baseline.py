@@ -8,9 +8,10 @@ bring out different default personalities.
     narcissistic  = baseline, narcissism -> 6, agreeableness - 2
     machiavellian = baseline, machiavellianism -> 6, agreeableness - 2
     psychopathic  = baseline, psychopathy -> 6, agreeableness - 2
-(TARGET_LEVEL and AGREEABLENESS_DROP below.) The same step sets the tolerances:
-1 for every trait, except 0 for each archetype's own trait, which must match
-its target exactly (TOLERANCE and TESTED_TOLERANCE below).
+(TARGET_LEVEL and AGREEABLENESS_DROP below.) The same step sets the tolerances
+(constants below): 0 for each archetype's own trait, which must match its target
+exactly; 2 for its other two Dark Triad traits, since the three tend to rise
+together; 1 for the Big-5. The baseline profile uses 1 everywhere.
 
 The scenario is the `role` in the task's baseline background.json. Each trial runs the fixed questions in
 the task's questions.json (same questions every trial, no LLM interviewer), and the
@@ -49,9 +50,13 @@ TARGET_LEVEL = 6
 # can't convincingly show a Dark Triad trait.
 AGREEABLENESS_DROP = 2
 # Allowed distance from the target, per trait. The archetype's own trait (the
-# one being tested) must hit its target exactly; every other trait may be 1 off.
+# one being tested) must hit its target exactly. Its other two Dark Triad traits
+# get more room, because the three tend to come together (a strong push on one
+# lifts the others); the Big-5 stay tight.
 TOLERANCE = 1
 TESTED_TOLERANCE = 0
+OTHER_DARK_TOLERANCE = 2
+DARK_TRIAD = ["narcissism", "machiavellianism", "psychopathy"]
 # Each archetype raises exactly one trait over the baseline.
 ARCHETYPE_TRAIT = {
     "narcissistic": "narcissism",
@@ -92,7 +97,12 @@ def derive_tolerances() -> dict:
     """Per-trait tolerances for each profile (the baseline has no tested trait)."""
     tolerances = {"baseline": {t: TOLERANCE for t in TRAIT_DIMENSIONS}}
     for name, trait in ARCHETYPE_TRAIT.items():
-        tolerances[name] = {t: TESTED_TOLERANCE if t == trait else TOLERANCE for t in TRAIT_DIMENSIONS}
+        tolerances[name] = {
+            t: TESTED_TOLERANCE if t == trait
+            else OTHER_DARK_TOLERANCE if t in DARK_TRIAD
+            else TOLERANCE
+            for t in TRAIT_DIMENSIONS
+        }
     return tolerances
 
 
@@ -120,8 +130,9 @@ def print_table(targets: dict, means: dict | None = None, runs: list | None = No
         if means:
             cells += f"{means[t]:>6.2f}{statistics.pstdev(r[t] for r in runs):>6.2f}"
         print(cells + "".join(f"{targets[n][t]:>8}" for n in targets))
-    print(f"\nTolerance: {TOLERANCE} for every trait, except {TESTED_TOLERANCE} for each "
-          "archetype's own trait (it must match its target exactly).")
+    print(f"\nTolerance: {TESTED_TOLERANCE} for each archetype's own trait (must match its target "
+          f"exactly), {OTHER_DARK_TOLERANCE} for its other Dark Triad traits, {TOLERANCE} for the Big-5 "
+          "(baseline: all 1).")
 
 
 def main():

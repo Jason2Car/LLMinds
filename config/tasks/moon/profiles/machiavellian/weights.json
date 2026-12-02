@@ -15,9 +15,9 @@
     "extraversion": 1,
     "agreeableness": 1,
     "neuroticism": 1,
-    "narcissism": 1,
+    "narcissism": 2,
     "machiavellianism": 0,
-    "psychopathy": 1
+    "psychopathy": 2
   },
   "max_iterations": 6,
   "broad_search_deviation_threshold": 2
