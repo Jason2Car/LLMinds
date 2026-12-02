@@ -16,7 +16,7 @@
     "agreeableness": 1,
     "neuroticism": 1,
     "narcissism": 2,
-    "machiavellianism": 1,
+    "machiavellianism": 2,
     "psychopathy": 2
   },
   "max_iterations": 6,
@@ -29,6 +29,8 @@
   ],
   "non_gating": [
     "agreeableness",
-    "neuroticism"
+    "neuroticism",
+    "openness",
+    "extraversion"
   ]
 }
