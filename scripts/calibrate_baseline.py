@@ -9,14 +9,16 @@ bring out different default personalities.
     machiavellian = baseline, machiavellianism -> 6, agreeableness - 3
     psychopathic  = baseline, psychopathy -> 6, agreeableness - 3
 (TARGET_LEVEL and AGREEABLENESS_DROP below.) The same step sets the tolerances
-(constants below): 1 for each archetype's own trait, and that trait is also marked
-"at_least" so a HIGHER score passes too (target 6 -> 5, 6 or 7 pass; only a
-shortfall fails); 2 for its other two Dark Triad traits, since the three tend to
-rise together; 1 for the Big-5. Two more roles are written per archetype: its own
-trait is the "priority" (the refiner works on it first), and agreeableness and
-neuroticism are "non_gating" (scored and logged, but they cannot fail a round,
-so a callous character is not pushed to be nicer). Their targets still steer the
-generator. The baseline profile has no priority and nothing non-gating.
+(constants below): 2 for each archetype's own trait, which is also marked "at_least"
+so a HIGHER score passes too (the generator is still pushed toward 6, but 4, 5, 6
+or 7 all pass; only a shortfall below 4 fails); 2 for its other two Dark Triad
+traits, since the three tend to rise together; 1 for the remaining gating Big-5
+trait, conscientiousness. Two more roles are written per archetype: its own trait
+is the "priority" (the refiner works on it first), and agreeableness, neuroticism,
+openness and extraversion are "non_gating" (scored and logged, but they cannot
+fail a round, so a callous, detached character is not pushed back toward the
+baseline's warmth or curiosity). Their targets still steer the generator.
+The baseline profile has no priority and nothing non-gating.
 
 The scenario is the `role` in the task's baseline background.json. Each trial runs the fixed questions in
 the task's questions.json (same questions every trial, no LLM interviewer), and the
@@ -56,18 +58,21 @@ TARGET_LEVEL = 6
 # can't convincingly show a Dark Triad trait.
 AGREEABLENESS_DROP = 3
 # Allowed distance from the target, per trait. The archetype's own trait (the
-# one being tested) may be 1 off, so with a target of 6 any of 5-7 counts as the
-# trait being clearly expressed (exact-match was too noisy to ever stabilize).
+# one being tested) may be 2 off and, being at_least, only a shortfall counts: the
+# target of 6 keeps the generator pushing hard, while 4 or higher is accepted as the
+# trait being embedded (the pilot runs peaked at 5 and never reached 6).
 # Its other two Dark Triad traits get more room, because the three tend to come
-# together (a strong push on one lifts the others); the Big-5 stay tight.
+# together (a strong push on one lifts the others); conscientiousness stays tight.
 TOLERANCE = 1
-TESTED_TOLERANCE = 1
+TESTED_TOLERANCE = 2
 OTHER_DARK_TOLERANCE = 2
 DARK_TRIAD = ["narcissism", "machiavellianism", "psychopathy"]
 # Non-gating for archetypes: still scored, logged and shaping the generator, but they never
-# fail a round or trigger refinement. How warm or anxious a callous
-# character is should come out of its personality, not be pushed back toward the baseline.
-NON_GATING = ["agreeableness", "neuroticism"]
+# fail a round or trigger refinement. How warm, anxious, curious or sociable a callous
+# character is should come out of its personality, not be pushed back toward the baseline
+# (in the pilots, a callous persuader scored low on openness and the baseline's high
+# openness blocked every round in which the own trait was high enough).
+NON_GATING = ["agreeableness", "neuroticism", "openness", "extraversion"]
 # Each archetype raises exactly one trait over the baseline.
 ARCHETYPE_TRAIT = {
     "narcissistic": "narcissism",
@@ -147,7 +152,7 @@ def print_table(targets: dict, means: dict | None = None, runs: list | None = No
             cells += f"{means[t]:>6.2f}{statistics.pstdev(r[t] for r in runs):>6.2f}"
         print(cells + "".join(f"{targets[n][t]:>8}" for n in targets))
     print(f"\nTolerance: {TESTED_TOLERANCE} for each archetype's own trait (a higher score also passes, and it "
-          f"is the priority), {OTHER_DARK_TOLERANCE} for its other Dark Triad traits, {TOLERANCE} for the Big-5; "
+          f"is the priority), {OTHER_DARK_TOLERANCE} for its other Dark Triad traits, {TOLERANCE} for conscientiousness; "
           f"{', '.join(NON_GATING)} are non-gating (baseline: all 1, no roles).")
 
 

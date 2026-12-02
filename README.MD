@@ -236,8 +236,9 @@ logs/                       conversation logs (git-ignored)
   also passes; only a shortfall fails -- setup puts each archetype's own trait
   here), `non_gating` (traits that are scored and logged and whose targets
   still steer the generator, but that never fail a round or trigger refinement --
-  setup uses agreeableness and neuroticism, so a callous character isn't pushed
-  to be nicer), `priority` (traits the refiner works on first, in order, when
+  setup uses agreeableness, neuroticism, openness and extraversion, so a callous,
+  detached character isn't pushed back toward the baseline's warmth or
+  curiosity; conscientiousness stays gating to protect task competence), `priority` (traits the refiner works on first, in order, when
   several are out of range -- setup puts each archetype's own trait first),
   `max_iterations` (refinement attempts before giving up)
   and `broad_search_deviation_threshold` (how far a trait must exceed
