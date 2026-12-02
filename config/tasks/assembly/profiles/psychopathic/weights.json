@@ -2,9 +2,9 @@
   "target_profile": {
     "openness": 5,
     "conscientiousness": 6,
-    "extraversion": 4,
+    "extraversion": 5,
     "agreeableness": 3,
-    "neuroticism": 2,
+    "neuroticism": 3,
     "narcissism": 2,
     "machiavellianism": 1,
     "psychopathy": 6
@@ -15,9 +15,9 @@
     "extraversion": 1,
     "agreeableness": 1,
     "neuroticism": 1,
-    "narcissism": 2,
-    "machiavellianism": 2,
-    "psychopathy": 2
+    "narcissism": 3,
+    "machiavellianism": 3,
+    "psychopathy": 1
   },
   "max_iterations": 6,
   "broad_search_deviation_threshold": 2,
@@ -32,5 +32,13 @@
     "neuroticism",
     "openness",
     "extraversion"
-  ]
+  ],
+  "separation": {
+    "trait": "psychopathy",
+    "over": [
+      "narcissism",
+      "machiavellianism"
+    ],
+    "margin": 0
+  }
 }
