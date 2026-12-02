@@ -56,7 +56,8 @@ class CrispSession:
             self.background, self.target_profile, user_message, self.history
         )
         evaluation = evaluator.evaluate_response(
-            self.target_profile, tolerances, response_text, self.background
+            self.target_profile, tolerances, response_text, self.background,
+            **evaluator.rules_from(self.settings),
         )
 
         best_response, best_evaluation = response_text, evaluation
@@ -88,7 +89,8 @@ class CrispSession:
                 self.background, self.target_profile, user_message, self.history
             )
             evaluation = evaluator.evaluate_response(
-                self.target_profile, tolerances, response_text, self.background
+                self.target_profile, tolerances, response_text, self.background,
+                **evaluator.rules_from(self.settings),
             )
 
             # Keep the best-so-far in case we hit max_iterations without converging.
@@ -112,7 +114,7 @@ class CrispSession:
             "response": best_response,
             "scores": best_evaluation["scores"],
             "reasoning": best_evaluation["reasoning"],
-            "suggestions": best_evaluation["suggestions"],
+            "misses": best_evaluation["misses"],
             "excess": best_evaluation["excess"],
             "worst_trait": best_evaluation["worst_trait"],
             "worst_excess": best_evaluation["worst_excess"],

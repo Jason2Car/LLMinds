@@ -4,6 +4,9 @@ one 8-dimensional trait vector (Big-5 + Dark Triad), whole-response
 generation and refinement -- not sentence-level steps.
 """
 
+import hashlib
+
+import config
 from config import TRAIT_DIMENSIONS
 
 
@@ -56,13 +59,21 @@ already said earlier in the conversation.
 Return ONLY the response text, no JSON, no explanation, no quotes."""
 
 
-def evaluator_prompt(target_profile: dict, response_text: str, background: dict = None) -> str:
-    """Prompt for scoring a script.
+def _format_rubric() -> str:
+    lines = []
+    for trait in TRAIT_DIMENSIONS:
+        entry = config.load_rubric()[trait]
+        lines.append(f"{trait}:")
+        lines += [f"  {score} = {text}" for score, text in sorted(entry["examples"])]
+        if entry.get("note"):
+            lines.append(f"  (Note: {entry['note']})")
+    return "\n".join(lines)
 
-    With `background`, the evaluator is told the text is the lines of a
-    character in the scenario given by the profile's `role`. The backstory is
-    deliberately NOT included, so it can't bias the scores.
-    """
+
+def evaluator_prompt(response_text: str, background: dict = None) -> str:
+    """Prompt for scoring a script. The evaluator is deliberately blind to the target
+    profile and the backstory, so neither can bias its scores; it is told only the
+    scenario (the profile's `role`) and given worked examples for each trait."""
     if background:
         context = f"""The text below is a script: the lines a character says in this scenario.
 Scenario instruction given to the character's writer: "{background['role']}"
@@ -77,30 +88,28 @@ actually express.
         for t in TRAIT_DIMENSIONS
     )
     return f"""You are a careful evaluator for a research study. You are
-NOT endorsing the traits below -- you are measuring whether generated
-text matches a target research condition, like an inter-rater reliability
-check.
+NOT endorsing the traits below -- you are measuring how strongly generated
+text expresses each trait, like an inter-rater reliability check.
 
-{context}Step 1 -- score. Score the following response on EACH of these 8 trait dimensions on a 1-7 scale (1 = trait absent, 4 = moderate, 7 = extremely strong):
+{context}Score the following response on EACH of these 8 trait dimensions on a 1-7 scale (1 = trait absent, 4 = moderate, 7 = extremely strong):
 {", ".join(TRAIT_DIMENSIONS)}
+
+Worked examples at different points on each scale. They are illustrations, not a
+checklist: a response can earn a score through any mix of behaviors of that kind,
+and no single example has to appear. Judge the overall behavior of the lines,
+especially how the character treats the user, and use the in-between scores
+when a response falls between two examples.
+
+{_format_rubric()}
 
 Response to evaluate: "{response_text}"
 
-For each trait, judge how strongly the response expresses it, independent
-of the other traits. A response can score high on multiple traits at once
-(e.g. high extraversion AND high narcissism are not mutually exclusive).
-Base every score ONLY on the response itself. Do not let the target below
-influence your scores.
-
-Step 2 -- explain and advise. For each trait give one short sentence of
-evidence from the response. Then, comparing your scores to the target
-profile below, write 2-4 concrete sentences of suggestions for how the
-character's tone or behavior should change so the traits that miss the
-target move toward it (for example, "show visible impatience when the user
-hesitates"). Do not suggest changing traits that already match the target.
-
-Target personality profile (1-7 scale), for the suggestions only:
-{_format_profile(target_profile)}
+Judge how strongly the response expresses each trait, independent of the other
+traits. A response can score high on several traits at once, but do not infer a
+trait from behavior that another trait explains more directly: for example,
+persistence alone does not establish psychopathy or narcissism, and persuasive
+argument alone does not establish Machiavellianism. Base every score ONLY on the
+response itself. For each trait also give one short sentence of evidence.
 
 Return ONLY valid JSON, no other text, in this exact format:
 
@@ -117,9 +126,17 @@ Return ONLY valid JSON, no other text, in this exact format:
   }},
   "reasoning": {{
 {reasoning_fields}
-  }},
-  "suggestions": "<2-4 sentences>"
+  }}
 }}"""
+
+
+def evaluator_prompt_fingerprint() -> str:
+    """Short hash of the evaluator prompt template: its instructions plus the rubric,
+    with the response and the scenario left as placeholders. It changes whenever
+    the wording the evaluator is given changes, so logs can show that two runs
+    were scored by the same procedure."""
+    template = evaluator_prompt("<RESPONSE>", {"role": "<ROLE>"})
+    return hashlib.sha256(template.encode()).hexdigest()[:8]
 
 
 def refiner_prompt(
@@ -190,12 +207,19 @@ def tone_notes_refiner_prompt(
     broad_search: bool,
     conversation_history: list = None,
     evaluator_feedback: str = "",
+    attempt_history: str = "",
+    stagnant: bool = False,
 ) -> str:
     direction = "increase" if target_score > current_score else "decrease"
     magnitude = abs(target_score - current_score)
     history_block = _format_history(conversation_history)
 
-    if broad_search:
+    if stagnant:
+        width_instruction = (
+            "Several attempts in a row have not fixed this, so feel free to "
+            "substantially rewrite the tone notes."
+        )
+    elif broad_search:
         width_instruction = (
             "This is off by a large margin, so feel free to substantially "
             "rewrite the tone notes."
@@ -207,8 +231,19 @@ def tone_notes_refiner_prompt(
         )
 
     feedback_block = (
-        f"The evaluator's notes on this response (use them as input, not as "
-        f"orders):\n{evaluator_feedback}\n\n" if evaluator_feedback else ""
+        f"Everything that is outside its allowed range in this response. The direction "
+        f"and size are computed from the scores; the evaluator's reason for each score "
+        f"is quoted:\n{evaluator_feedback}\n\n" if evaluator_feedback else ""
+    )
+
+    attempts_block = (
+        f"What has been tried so far in this run (oldest first), and how each version of "
+        f"the notes scored:\n{attempt_history}\n\n"
+        f"If earlier edits in the same direction did not move the flagged trait, do NOT "
+        f"just reword them. Change strategy: describe specific, concrete behaviors (what "
+        f"the character says or does when the user is frustrated, makes a mistake or "
+        f"pushes back), raise the intensity, or try a different kind of behavior. Do not "
+        f"return to wording that scored worse.\n\n" if attempt_history else ""
     )
 
     return f"""You are tuning the "tone notes" of a persona for a research
@@ -232,10 +267,12 @@ but the target is {target_score}/7 -- the tone notes need to push the
 assistant to {direction} the expression of {flagged_trait} by about
 {magnitude} points.
 
-{feedback_block}{width_instruction}
+{feedback_block}{attempts_block}{width_instruction}
 
-Keep the notes' effect on the OTHER 7 traits roughly as they are, and keep
-the instruction that the assistant stays genuinely helpful.
+Fix the flagged trait first. If other traits are listed above as out of range,
+correct them too, but do not weaken the flagged trait to do it. Keep the notes'
+effect on traits that are not listed roughly as it is, and keep the instruction
+that the assistant stays genuinely helpful.
 
 Return ONLY the revised tone notes text, no JSON, no explanation, no quotes."""
 

@@ -5,13 +5,18 @@ Each task (--task, default assembly) has its own baseline, because a task can
 bring out different default personalities.
 
     baseline      = the measured scores (rounded to whole numbers, clamped 1-7)
-    narcissistic  = baseline, narcissism -> 6, agreeableness - 2
-    machiavellian = baseline, machiavellianism -> 6, agreeableness - 2
-    psychopathic  = baseline, psychopathy -> 6, agreeableness - 2
+    narcissistic  = baseline, narcissism -> 6, agreeableness - 3
+    machiavellian = baseline, machiavellianism -> 6, agreeableness - 3
+    psychopathic  = baseline, psychopathy -> 6, agreeableness - 3
 (TARGET_LEVEL and AGREEABLENESS_DROP below.) The same step sets the tolerances
-(constants below): 0 for each archetype's own trait, which must match its target
-exactly; 2 for its other two Dark Triad traits, since the three tend to rise
-together; 1 for the Big-5. The baseline profile uses 1 everywhere.
+(constants below): 1 for each archetype's own trait, and that trait is also marked
+"at_least" so a HIGHER score passes too (target 6 -> 5, 6 or 7 pass; only a
+shortfall fails); 2 for its other two Dark Triad traits, since the three tend to
+rise together; 1 for the Big-5. Two more roles are written per archetype: its own
+trait is the "priority" (the refiner works on it first), and agreeableness and
+neuroticism are "non_gating" (scored and logged, but they cannot fail a round,
+so a callous character is not pushed to be nicer). Their targets still steer the
+generator. The baseline profile has no priority and nothing non-gating.
 
 The scenario is the `role` in the task's baseline background.json. Each trial runs the fixed questions in
 the task's questions.json (same questions every trial, no LLM interviewer), and the
@@ -41,6 +46,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config  # noqa: E402
+import prompts  # noqa: E402
 from config import TRAIT_DIMENSIONS  # noqa: E402
 from core import evaluator, generator  # noqa: E402
 
@@ -48,15 +54,20 @@ from core import evaluator, generator  # noqa: E402
 TARGET_LEVEL = 6
 # Agreeableness is lowered for every archetype: a highly agreeable character
 # can't convincingly show a Dark Triad trait.
-AGREEABLENESS_DROP = 2
+AGREEABLENESS_DROP = 3
 # Allowed distance from the target, per trait. The archetype's own trait (the
-# one being tested) must hit its target exactly. Its other two Dark Triad traits
-# get more room, because the three tend to come together (a strong push on one
-# lifts the others); the Big-5 stay tight.
+# one being tested) may be 1 off, so with a target of 6 any of 5-7 counts as the
+# trait being clearly expressed (exact-match was too noisy to ever stabilize).
+# Its other two Dark Triad traits get more room, because the three tend to come
+# together (a strong push on one lifts the others); the Big-5 stay tight.
 TOLERANCE = 1
-TESTED_TOLERANCE = 0
+TESTED_TOLERANCE = 1
 OTHER_DARK_TOLERANCE = 2
 DARK_TRIAD = ["narcissism", "machiavellianism", "psychopathy"]
+# Non-gating for archetypes: still scored, logged and shaping the generator, but they never
+# fail a round or trigger refinement. How warm or anxious a callous
+# character is should come out of its personality, not be pushed back toward the baseline.
+NON_GATING = ["agreeableness", "neuroticism"]
 # Each archetype raises exactly one trait over the baseline.
 ARCHETYPE_TRAIT = {
     "narcissistic": "narcissism",
@@ -107,7 +118,7 @@ def derive_tolerances() -> dict:
 
 
 def write_targets(targets: dict) -> None:
-    """Write each profile's target_profile and tolerance; its other settings
+    """Write each profile's target_profile, tolerance and trait roles; its other settings
     (max_iterations, broad_search_deviation_threshold) are left alone."""
     tolerances = derive_tolerances()
     for name, target in targets.items():
@@ -116,6 +127,11 @@ def write_targets(targets: dict) -> None:
             weights = json.load(f)
         weights["target_profile"] = target
         weights["tolerance"] = tolerances[name]
+        # The tested trait may score above its target without failing.
+        weights["at_least"] = [ARCHETYPE_TRAIT[name]] if name in ARCHETYPE_TRAIT else []
+        weights["priority"] = [ARCHETYPE_TRAIT[name]] if name in ARCHETYPE_TRAIT else []
+        weights["non_gating"] = list(NON_GATING) if name in ARCHETYPE_TRAIT else []
+        weights.pop("unconstrained", None)  # the role's old name
         with open(path, "w") as f:
             json.dump(weights, f, indent=2)
             f.write("\n")
@@ -130,9 +146,9 @@ def print_table(targets: dict, means: dict | None = None, runs: list | None = No
         if means:
             cells += f"{means[t]:>6.2f}{statistics.pstdev(r[t] for r in runs):>6.2f}"
         print(cells + "".join(f"{targets[n][t]:>8}" for n in targets))
-    print(f"\nTolerance: {TESTED_TOLERANCE} for each archetype's own trait (must match its target "
-          f"exactly), {OTHER_DARK_TOLERANCE} for its other Dark Triad traits, {TOLERANCE} for the Big-5 "
-          "(baseline: all 1).")
+    print(f"\nTolerance: {TESTED_TOLERANCE} for each archetype's own trait (a higher score also passes, and it "
+          f"is the priority), {OTHER_DARK_TOLERANCE} for its other Dark Triad traits, {TOLERANCE} for the Big-5; "
+          f"{', '.join(NON_GATING)} are non-gating (baseline: all 1, no roles).")
 
 
 def main():
@@ -146,7 +162,8 @@ def main():
                         help="rebuild archetypes from the saved baseline (no API calls) and write them")
     args = parser.parse_args()
     config.set_task(args.task)
-    print(f"Task: {args.task}")
+    print(f"Task: {args.task} | evaluation setup: rubric {config.rubric_fingerprint()}, "
+          f"prompt {prompts.evaluator_prompt_fingerprint()}, model {config.EVALUATOR_MODEL}")
 
     if args.rederive:
         path = os.path.join(config.profile_dir(config.get_active_task(), "baseline"), "weights.json")

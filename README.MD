@@ -118,6 +118,11 @@ Repeats short interviews to tune `tone_notes`. Each round:
    unchanged and only refined after `--refine-after` failures in a row
    (default 2; use 1 to refine on every failure). This keeps a one-off bad
    round from rewriting notes that were good.
+   The refiner also has a **memory** of the run: each time it edits, it is shown
+   the earlier versions of the notes (up to 4), how each scored, and told not to
+   just reword what already failed but to change strategy (more concrete
+   behaviors, more intensity, a different kind of behavior). If the same trait
+   has been missed 3 rounds in a row, it is allowed to rewrite substantially.
 
 It stops after `--stable-rounds` (default 5) passing interviews in a row,
 so the notes need no tuning to hit the target on fresh conversations, or
@@ -227,7 +232,14 @@ logs/                       conversation logs (git-ignored)
   object with one value per trait (some traits can be allowed to vary
   more than others -- e.g. loosen Big-5 traits you don't care as much
   about, tighten the Dark Triad traits that are your actual manipulation
-  target), plus `max_iterations` (refinement attempts before giving up)
+  target), plus `at_least` (a list of traits where a score ABOVE the target
+  also passes; only a shortfall fails -- setup puts each archetype's own trait
+  here), `non_gating` (traits that are scored and logged and whose targets
+  still steer the generator, but that never fail a round or trigger refinement --
+  setup uses agreeableness and neuroticism, so a callous character isn't pushed
+  to be nicer), `priority` (traits the refiner works on first, in order, when
+  several are out of range -- setup puts each archetype's own trait first),
+  `max_iterations` (refinement attempts before giving up)
   and `broad_search_deviation_threshold` (how far a trait must exceed
   its own tolerance to trigger a broad rewrite vs. a small tweak).
   **Edit this to change the personality target or how strict the
@@ -241,6 +253,30 @@ logs/                       conversation logs (git-ignored)
 - `config.py` -- loads a task's profile files and questions; also holds which model plays
   each role (generator/evaluator/refiner/interviewer/grader), the interview
   turn limits, `save_tone_notes()`, and the 8 trait dimension names.
+- **Trait roles** in a profile's `weights.json` (setup assigns them per archetype):
+
+  | Role | Shapes the generator | Can fail a round | Can trigger refinement |
+  |---|---|---|---|
+  | normal (target + tolerance) | yes | yes | yes |
+  | `at_least` (higher also passes) | yes | only if too LOW | yes |
+  | `priority` | yes | as above | first, whenever it is out of range |
+  | `non_gating` | yes | no | no |
+
+  `priority` only orders the work: once the priority trait is in range, the
+  refiner moves on to any other out-of-range trait.
+- `config/rubric.json` -- worked examples along the 1-7 scale for each trait
+  (7 per trait, covering different facets, plus a short note). The evaluator
+  is shown these so no single interpretation decides a score. Edit them to
+  change how strictly a trait is read; they apply to every task. Freeze them
+  before the runs you want to compare. Every log's first record holds a
+  fingerprint of this file (`rubric`), of the evaluator prompt (`evaluator_prompt`,
+  which includes the rubric) and the evaluator model (`evaluator_model`);
+  `python scripts/check_fingerprints.py` checks that all your logs match.
+  After optimizing, `python scripts/inspect_rounds.py` prints the rounds where
+  psychopathy or Machiavellianism scored high (`--min-score`, `--traits`,
+  `--task`, `--profile` change that) with the whole conversation and the
+  evaluator's reason for every trait, so you can check that a high score reflects
+  real behavior and not a superficial cue. `--summary` gives one line per round.
 - `config.env.example` -- copy to `config.env` and fill in your real API key.
 - `llm_client.py` -- thin OpenAI API wrapper, reads the key from `config.env`;
   also exposes `transcribe()` for Whisper audio transcription.
@@ -263,7 +299,7 @@ logs/                       conversation logs (git-ignored)
 1. `generator.py` writes a response to the user's message, conditioned on
    the full 8-dimension target profile, the persona background, and the
    conversation so far (so the model has context from earlier turns).
-2. `evaluator.py` scores that response on all 8 traits (1-7 each) and also returns a one-line reason per trait plus suggestions for moving off-target traits toward the target (forwarded to the refiner and shown/logged). For
+2. `evaluator.py` scores that response on all 8 traits (1-7 each) using the worked examples in `config/rubric.json`, and also returns a one-line reason per trait. The evaluator never sees the target profile or the backstory (only the task's `role`), so neither can bias its scores. The code then works out which traits are out of range and by how much (direction and size) and forwards that, with the evaluator's reasons, to the refiner; it is shown and logged as `misses`. For
    each trait it computes an **excess** value: how far the trait's
    deviation from target exceeds *that trait's own* tolerance
    (`excess = deviation - tolerance`). Negative or zero excess means the

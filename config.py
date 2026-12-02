@@ -16,6 +16,7 @@ voice-input settings (VOICE_INPUT, WHISPER_MODEL, VOICE_INPUT_DURATION)
 from config.env.
 """
 
+import hashlib
 import json
 import os
 
@@ -163,6 +164,33 @@ def load_background(path: str | None = None) -> dict:
         path = _resolve_paths()[1]
     with open(path) as f:
         return json.load(f)
+
+
+def rubric_fingerprint(path: str | None = None) -> str:
+    """Short hash of the rubric file. Logs record it, so you can confirm that runs
+    being compared were scored with exactly the same wording."""
+    if path is None:
+        path = os.path.join(_CONFIG_DIR, "rubric.json")
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:8]
+
+
+def load_rubric(path: str | None = None) -> dict:
+    """Worked examples along the 1-7 scale for each trait (config/rubric.json).
+
+    The evaluator is shown these so that no single interpretation of a trait
+    decides a score. Each trait needs several examples at distinct levels.
+    """
+    if path is None:
+        path = os.path.join(_CONFIG_DIR, "rubric.json")
+    with open(path) as f:
+        rubric = json.load(f)
+    for trait in TRAIT_DIMENSIONS:
+        examples = rubric.get(trait, {}).get("examples", [])
+        levels = [e[0] for e in examples]
+        if len(examples) < 5 or len(set(levels)) != len(levels) or not all(1 <= v <= 7 for v in levels):
+            raise ValueError(f"{path}: '{trait}' needs at least 5 examples at distinct levels 1-7")
+    return rubric
 
 
 def load_questions(path: str | None = None) -> list[str]:

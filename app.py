@@ -24,6 +24,7 @@ import os
 from datetime import datetime, timezone
 
 import config
+import prompts
 from core import CrispSession, evaluator, interviewer, profile, refiner
 
 _last_result = None
@@ -44,6 +45,9 @@ def _init_log(profile_name: str):
     session_meta = {
         "type": "session_start",
         "task": config.get_active_task(),
+        "rubric": config.rubric_fingerprint(),
+        "evaluator_prompt": prompts.evaluator_prompt_fingerprint(),
+        "evaluator_model": config.EVALUATOR_MODEL,
         "profile": profile_name,
         "target_profile": config.load_weights()["target_profile"],
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -66,7 +70,7 @@ def _log_turn(user_message: str, result: dict):
         "response": result["response"],
         "scores": result["scores"],
         "reasoning": result["reasoning"],
-        "suggestions": result["suggestions"],
+        "misses": result["misses"],
         "worst_trait": result["worst_trait"],
         "worst_excess": result["worst_excess"],
         "iterations_used": result["iterations_used"],
@@ -179,12 +183,18 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
     print(f"\nOptimize mode: {exchanges} exchanges per interview, one evaluation and "
           f"at most one refinement per interview; need {stable_rounds} passing "
           f"interview(s) in a row (max {max_rounds} rounds).")
+    print(f"Evaluation setup: rubric {config.rubric_fingerprint()}, prompt {prompts.evaluator_prompt_fingerprint()}, "
+          f"model {config.EVALUATOR_MODEL} (same values = same procedure)")
+    if settings["priority"] or settings["non_gating"]:
+        print(f"Priority trait(s): {', '.join(settings['priority']) or 'none'}. Non-gating (scored and "
+              f"logged, but they never fail a round): {', '.join(settings['non_gating']) or 'none'}.")
     print(f"Original tone notes:\n  {original}\n")
 
     best = None  # (worst_excess, round, starting notes)
     streak = 0
     fails_in_row = 0
     proven_notes = None  # notes that most recently passed a round
+    attempts = []  # the run's history, shown to the refiner so it can see what already failed
     for rnd in range(1, max_rounds + 1):
         start_notes = config.load_background()["tone_notes"]
         session = CrispSession()  # fresh history; reads current notes from disk
@@ -201,15 +211,19 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
             continue
 
         replies = "\n\n".join(t["content"] for t in transcript if t["role"] == "assistant")
-        evaluation = evaluator.evaluate_response(target, tolerances, replies, session.background)
+        evaluation = evaluator.evaluate_response(
+            target, tolerances, replies, session.background, **evaluator.rules_from(settings)
+        )
         passed = evaluator.within_tolerance(evaluation)
         streak = streak + 1 if passed else 0
         fails_in_row = 0 if passed else fails_in_row + 1
+        attempts.append({"round": rnd, "notes": start_notes, "passed": passed, "misses": evaluation["misses"]})
         if passed:
             proven_notes = start_notes
         print(f"Round {rnd}: scores {evaluation['scores']}")
-        if evaluation["suggestions"]:
-            print(f"Round {rnd}: evaluator suggestions: {evaluation['suggestions']}")
+        for miss in evaluation["misses"]:
+            print(f"Round {rnd}: out of range: {miss['trait']} scored {miss['score']} "
+                  f"(target {miss['target']}) -> {miss['direction']}")
         print(f"Round {rnd}: worst trait '{evaluation['worst_trait']}', excess "
               f"{evaluation['worst_excess']} -> {'PASS' if passed else 'fail'} "
               f"(streak {streak}/{stable_rounds})")
@@ -223,7 +237,7 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
                 session.background, target,
                 "(multi-turn interview; full transcript below)",
                 _format_transcript(transcript), evaluation,
-                settings["broad_search_deviation_threshold"], None,
+                settings["broad_search_deviation_threshold"], None, attempts,
             )
             config.save_tone_notes(new_notes)
             print(f"Refined tone notes:\n  {new_notes}")
@@ -232,7 +246,7 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
             _log_file.write(json.dumps({
                 "type": "optimize_round", "round": rnd, "transcript": transcript,
                 "scores": evaluation["scores"], "reasoning": evaluation["reasoning"],
-                "suggestions": evaluation["suggestions"],
+                "misses": evaluation["misses"],
                 "worst_trait": evaluation["worst_trait"],
                 "worst_excess": evaluation["worst_excess"], "passed": passed,
                 "refined": not passed and not hold, "streak": streak, "start_tone_notes": start_notes,
@@ -391,8 +405,9 @@ def main():
                     for trait, score in _last_result["scores"].items():
                         why = _last_result["reasoning"].get(trait, "")
                         print(f"  {trait}: {score}" + (f" -- {why}" if why else ""))
-                    if _last_result["suggestions"]:
-                        print(f"Suggestions: {_last_result['suggestions']}")
+                    for miss in _last_result["misses"]:
+                        print(f"Out of range: {miss['trait']} scored {miss['score']} "
+                              f"(target {miss['target']}) -> {miss['direction']}")
                 continue
 
             _last_result = session.handle_user_message(user_message)

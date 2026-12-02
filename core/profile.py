@@ -23,6 +23,13 @@ def get_search_settings() -> dict:
         tolerance = {trait: tolerance for trait in config.TRAIT_DIMENSIONS}
     return {
         "tolerances": tolerance,  # dict: one tolerance per trait
+        # Traits where a higher score than the target also passes (only a shortfall fails).
+        "at_least": weights.get("at_least", []),
+        # Non-gating: still shapes the generator and is scored and logged, but never
+        # fails a round or triggers refinement.
+        "non_gating": weights.get("non_gating", []),
+        # Traits the refiner works on first, in order, when several are out of range.
+        "priority": weights.get("priority", []),
         "max_iterations": weights["max_iterations"],
         "broad_search_deviation_threshold": weights["broad_search_deviation_threshold"],
     }
