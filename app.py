@@ -49,6 +49,7 @@ def _init_log(profile_name: str):
         "rubric": config.rubric_fingerprint(),
         "evaluator_prompt": prompts.evaluator_prompt_fingerprint(),
         "evaluator_model": config.EVALUATOR_MODEL,
+        "evaluator_temperature": config.EVALUATOR_TEMPERATURE,
         "profile": profile_name,
         "target_profile": config.load_weights()["target_profile"],
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -181,6 +182,7 @@ def confirm_notes(questions: list, settings: dict, target: dict, label: int, rou
                 "type": "optimize_round", "round": f"{label}c{k}", "confirm": True,
                 "transcript": out["transcript"], "scores": sc, "reasoning": ev["reasoning"],
                 "misses": ev["misses"], "worst_trait": ev["worst_trait"],
+                "distance": ev["distance"], "hits_target": ev["hits_target"],
                 "worst_excess": ev["worst_excess"], "passed": ok,
                 "start_tone_notes": out["notes"], "end_tone_notes": out["notes"],
             }) + "\n")
@@ -271,6 +273,8 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
               f"{evaluation['worst_excess']} -> {'PASS' if passed else 'fail'} "
               f"(streak {streak}/{stable_rounds})")
 
+        print(f"Round {rnd}: distance to target {evaluation['distance']:.2f} "
+              f"(every trait within 1 of its target: {'yes' if evaluation['hits_target'] else 'no'})")
         hold = (not passed and proven_notes == start_notes and fails_in_row < refine_after)
         if hold:
             print(f"Round {rnd}: these notes passed before, so this failure ({fails_in_row}/"
@@ -293,6 +297,7 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
                 "scores": evaluation["scores"], "reasoning": evaluation["reasoning"],
                 "misses": evaluation["misses"],
                 "worst_trait": evaluation["worst_trait"],
+                "distance": evaluation["distance"], "hits_target": evaluation["hits_target"],
                 "worst_excess": evaluation["worst_excess"], "passed": passed,
                 "refined": not passed and not hold, "streak": streak, "start_tone_notes": start_notes,
                 "end_tone_notes": config.load_background()["tone_notes"],
@@ -325,6 +330,127 @@ def run_optimize(target: dict, exchanges: int, stable_rounds: int, max_rounds: i
     config.save_tone_notes(notes)
     print(f"\nDid not stabilize in {max_rounds} rounds. Restored the starting notes "
           f"of the best round (round {rnd}, worst excess {excess}):\n  {notes}")
+
+
+def _eval_notes(questions, settings, target, interviews, label):
+    """Run `interviews` scored interviews with the notes currently saved. Returns the list of
+    results (errors skipped) and logs nothing yet: the caller logs them once it knows whether
+    the notes were accepted."""
+    outs = []
+    for k in range(1, interviews + 1):
+        try:
+            out = run_scored_round(questions, settings, target)
+        except Exception as exc:  # noqa: BLE001
+            print(f"  {label} interview {k}/{interviews}: ERROR {exc}")
+            continue
+        ev = out["evaluation"]
+        sc = ev["scores"]
+        print(f"  {label} interview {k}/{interviews}: narc {sc['narcissism']} mach {sc['machiavellianism']} "
+              f"psych {sc['psychopathy']} | distance {ev['distance']:.2f}")
+        outs.append(out)
+    return outs
+
+
+def _mean_distance(outs):
+    return sum(o["evaluation"]["distance"] for o in outs) / len(outs)
+
+
+def _hit_rate(outs):
+    return sum(o["evaluation"]["hits_target"] for o in outs) / len(outs)
+
+
+def _log_outs(outs, step, tag, accepted):
+    if not _log_file:
+        return
+    for k, out in enumerate(outs, 1):
+        ev = out["evaluation"]
+        _log_file.write(json.dumps({
+            "type": "optimize_round", "round": f"{step}{tag}{k}", "transcript": out["transcript"],
+            "scores": ev["scores"], "reasoning": ev["reasoning"], "misses": ev["misses"],
+            "worst_trait": ev["worst_trait"], "distance": ev["distance"], "hits_target": ev["hits_target"],
+            "worst_excess": ev["worst_excess"], "passed": evaluator.within_tolerance(ev),
+            "rejected": not accepted, "start_tone_notes": out["notes"], "end_tone_notes": out["notes"],
+        }) + "\n")
+    _log_file.flush()
+
+
+def run_climb(target: dict, exchanges: int, max_steps: int, eval_interviews: int,
+              stop_distance: float, confirm_rounds: int, min_gain: float = 0.05):
+    """Hill-climbing optimizer: a refinement is KEPT only if it brings the character closer to the target.
+
+    The saved notes are the current best. Each step: the refiner proposes a rewrite from the worst
+    interview's feedback, the candidate is scored over `eval_interviews` fresh interviews (averaging
+    out evaluator and sampling noise), and it replaces the current notes only if its mean distance to
+    the target is lower by at least `min_gain`. Otherwise the previous notes are restored and the
+    refiner is told the attempt did not help. Stops when the mean distance is <= `stop_distance`
+    or after `max_steps` candidates, then optionally re-measures the final notes over
+    `confirm_rounds` further interviews. The final notes are always the best measured ones."""
+    settings = profile.get_search_settings()
+    questions = config.load_questions()[: max(1, exchanges)]
+    heavy = tuple(settings["priority"])
+    print(f"\nClimb mode: {len(questions)} exchanges per interview, {eval_interviews} interview(s) per candidate, "
+          f"accept a candidate only if mean distance to target drops by >= {min_gain}; stop at distance <= "
+          f"{stop_distance} or after {max_steps} candidates"
+          + (f"; final check over {confirm_rounds} interviews." if confirm_rounds else "."))
+    print(f"Evaluation setup: rubric {config.rubric_fingerprint()}, prompt {prompts.evaluator_prompt_fingerprint()}, "
+          f"model {config.EVALUATOR_MODEL}, temperature {config.EVALUATOR_TEMPERATURE}")
+    current_notes = config.load_background()["tone_notes"]
+    print(f"Starting tone notes:\n  {current_notes}\n\n---- Measuring the starting notes ----")
+    cur_outs = _eval_notes(questions, settings, target, eval_interviews, "start")
+    if not cur_outs:
+        print("No interview completed; stopping.")
+        return
+    cur_d = _mean_distance(cur_outs)
+    _log_outs(cur_outs, 0, "s", True)
+    print(f"Starting distance {cur_d:.2f}; {_hit_rate(cur_outs):.0%} of interviews have every trait within 1 of target.")
+    attempts = [{"round": 0, "notes": current_notes, "passed": all(evaluator.within_tolerance(o["evaluation"]) for o in cur_outs),
+                 "misses": [], "summary": f"distance {cur_d:.2f} (the starting notes)"}]
+    for step in range(1, max_steps + 1):
+        if cur_d <= stop_distance:
+            print(f"\nDistance {cur_d:.2f} <= {stop_distance}: target reached.")
+            break
+        worst = max(cur_outs, key=lambda o: o["evaluation"]["distance"])
+        background = config.load_background()
+        print(f"\n########## Step {step}: refining (current distance {cur_d:.2f}) ##########")
+        candidate = refiner.refine_tone_notes(
+            background, target, "(multi-turn interview; full transcript below)",
+            _format_transcript(worst["transcript"]), worst["evaluation"],
+            settings["broad_search_deviation_threshold"], None, attempts, settings["priority"],
+        )
+        config.save_tone_notes(candidate)
+        print(f"Candidate notes:\n  {candidate}\n---- Scoring the candidate ----")
+        outs = _eval_notes(questions, settings, target, eval_interviews, f"step {step}")
+        if not outs:
+            config.save_tone_notes(current_notes)
+            print("No interview completed for this candidate; keeping the current notes.")
+            continue
+        d = _mean_distance(outs)
+        accepted = d <= cur_d - min_gain
+        _log_outs(outs, step, "k", accepted)
+        attempts.append({"round": step, "notes": candidate, "passed": False,
+                         "misses": worst["evaluation"]["misses"],
+                         "summary": f"distance {d:.2f} vs {cur_d:.2f} before: " + ("ACCEPTED" if accepted else "REJECTED, no closer to the target")})
+        if accepted:
+            print(f"ACCEPTED: distance {cur_d:.2f} -> {d:.2f} ({_hit_rate(outs):.0%} of interviews on target).")
+            current_notes, cur_outs, cur_d = candidate, outs, d
+        else:
+            config.save_tone_notes(current_notes)
+            print(f"REJECTED: distance {d:.2f} is not at least {min_gain} below {cur_d:.2f}; restored the previous notes.")
+        if _log_file:
+            _log_file.write(json.dumps({"type": "climb_step", "step": step, "candidate_distance": d,
+                                        "current_distance": cur_d, "accepted": accepted}) + "\n")
+            _log_file.flush()
+    if confirm_rounds:
+        print(f"\n---- Final check of the kept notes over {confirm_rounds} fresh interviews ----")
+        outs = _eval_notes(questions, settings, target, confirm_rounds, "final")
+        if outs:
+            _log_outs(outs, "final", "f", True)
+            sc = {t: sum(o["evaluation"]["scores"][t] for o in outs) / len(outs) for t in target}
+            print(f"Final distance {_mean_distance(outs):.2f}; {_hit_rate(outs):.0%} of interviews have every trait "
+                  f"within 1 of target.\n  {'trait':<18}{'target':>7}{'mean':>7}{'gap':>7}")
+            for t in target:
+                print(f"  {t:<18}{target[t]:>7}{sc[t]:>7.1f}{sc[t] - target[t]:>+7.1f}")
+    print(f"\nFinal tone notes (best measured):\n  {config.load_background()['tone_notes']}")
 
 
 def main():
@@ -383,6 +509,13 @@ def main():
                              "interviews (no refinement) before accepting them; 0 disables (default 10)")
     parser.add_argument("--confirm-pass-rate", type=float, default=0.6,
                         help="Optimize: share of confirmation interviews that must pass (default 0.6)")
+    parser.add_argument("--strategy", choices=["climb", "legacy"], default="climb",
+                        help="Optimize: 'climb' (default) keeps a refinement only if the mean distance to the "
+                             "target drops; 'legacy' is the older pass-streak loop")
+    parser.add_argument("--eval-interviews", type=int, default=3,
+                        help="Optimize (climb): interviews averaged per candidate (default 3)")
+    parser.add_argument("--stop-distance", type=float, default=0.8,
+                        help="Optimize (climb): stop when the mean distance to target is at most this (default 0.8)")
     parser.add_argument("--max-rounds", type=int, default=10,
                         help="Optimize: give up after this many interviews (default 10)")
     parser.add_argument(
@@ -411,6 +544,11 @@ def main():
     _init_log(args.profile)
     session = CrispSession()
 
+    if (args.optimize or args.tailor_backstory) and config.load_persona_spec():
+        print("\nThis profile has a persona_spec.json: it is tuned by scripts/tune_spec.py, not by tone notes. "
+              "Delete the spec file to go back to --optimize.")
+        return
+
     if args.optimize or args.tailor_backstory:
         tailor_backstory(session)
 
@@ -424,8 +562,12 @@ def main():
 
     if args.optimize:
         try:
-            run_optimize(target, args.exchanges, args.stable_rounds, args.max_rounds, args.refine_after,
-                         args.confirm_rounds, args.confirm_pass_rate)
+            if args.strategy == "climb":
+                run_climb(target, args.exchanges, args.max_rounds, args.eval_interviews, args.stop_distance,
+                          0 if args.confirm_rounds == 0 else min(args.confirm_rounds, 6))
+            else:
+                run_optimize(target, args.exchanges, args.stable_rounds, args.max_rounds, args.refine_after,
+                             args.confirm_rounds, args.confirm_pass_rate)
         finally:
             if _log_file:
                 _log_file.close()

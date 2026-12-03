@@ -84,23 +84,32 @@ def _route(model: str):
     return _openai_client(), model, False
 
 
-def call(model: str, prompt: str, max_tokens: int = 1024, retries: int = 3) -> str:
-    """Call the model with a single user turn and return raw text output."""
+def call(model: str, prompt: str, max_tokens: int = 1024, retries: int = 3, temperature: float | None = None) -> str:
+    """Call the model with a single user turn and return raw text output.
+
+    `temperature=None` leaves the provider's default (random sampling). If a model
+    rejects a temperature setting, the call is retried without one."""
     last_error = None
     last_traceback = None
     for attempt in range(retries):
         try:
             client, model_name, is_ollama = _route(model)
             token_arg = {"max_tokens" if is_ollama else "max_completion_tokens": max_tokens}
+            extra = {} if temperature is None else {"temperature": temperature}
             response = client.chat.completions.create(
                 model=model_name,
                 messages=[{"role": "user", "content": prompt}],
                 **token_arg,
+                **extra,
             )
             return response.choices[0].message.content or ""
         except Exception as e:  # noqa: BLE001 - broad on purpose, we retry
             last_error = e
             last_traceback = traceback.format_exc()
+            if temperature is not None and "temperature" in str(e).lower():
+                print("(this model does not accept a temperature setting; continuing without it)")
+                temperature = None
+                continue
             time.sleep(2 ** attempt)
     print("\n--- FULL TRACEBACK OF LAST ERROR ---")
     print(last_traceback)
@@ -139,12 +148,12 @@ def synthesize_speech(
     return response.content
 
 
-def call_json(model: str, prompt: str, max_tokens: int = 1024, retries: int = 3) -> dict:
+def call_json(model: str, prompt: str, max_tokens: int = 1024, retries: int = 3, temperature: float | None = None) -> dict:
     """Call the model and parse the response as JSON."""
     last_error = None
     raw = ""
     for attempt in range(retries):
-        raw = call(model, prompt, max_tokens=max_tokens, retries=1)
+        raw = call(model, prompt, max_tokens=max_tokens, retries=1, temperature=temperature)
         cleaned = re.sub(r"^```(json)?|```$", "", raw.strip(), flags=re.MULTILINE).strip()
         try:
             return json.loads(cleaned)

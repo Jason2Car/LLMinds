@@ -18,6 +18,8 @@ most urgent problem).
 import config
 import llm_client
 import prompts
+
+from .metrics import hits_target, target_distance
 from config import TRAIT_DIMENSIONS
 
 
@@ -64,7 +66,7 @@ def evaluate_response(
     work on first: the first out-of-range trait in `priority` order, otherwise the worst.
     """
     prompt = prompts.evaluator_prompt(response_text, background)
-    result = llm_client.call_json(config.EVALUATOR_MODEL, prompt, max_tokens=1500)
+    result = llm_client.call_json(config.EVALUATOR_MODEL, prompt, max_tokens=1500, temperature=config.EVALUATOR_TEMPERATURE)
     scores = result["scores"]
     # Reasoning is an optional extra: keep going without it.
     reasoning = result.get("reasoning") if isinstance(result.get("reasoning"), dict) else {}
@@ -115,6 +117,8 @@ def evaluate_response(
         "reasoning": reasoning,  # trait -> one-sentence evidence for its score
         "misses": misses,        # out-of-range traits, computed here from the scores
         "focus_trait": misses[0]["trait"] if misses else worst_trait,
+        "distance": target_distance(scores, target_profile, priority),  # the goal: how close to the target
+        "hits_target": hits_target(scores, target_profile),             # every trait within 1 of its target
         "deviations": deviations,
         "excess": excess,
         "worst_trait": worst_trait,

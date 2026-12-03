@@ -83,6 +83,7 @@ TRAIT_DIMENSIONS = [
 
 GENERATOR_MODEL = "gpt-4o"
 EVALUATOR_MODEL = "gpt-4o"
+EVALUATOR_TEMPERATURE = 0.0  # scoring should be as repeatable as the API allows (recorded in the logs)
 REFINER_MODEL = "gpt-4o"
 INTERVIEWER_MODEL = "gpt-4o"
 GRADER_MODEL = "gpt-4o"
@@ -173,6 +174,32 @@ def rubric_fingerprint(path: str | None = None) -> str:
         path = os.path.join(_CONFIG_DIR, "rubric.json")
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()[:8]
+
+
+def load_persona_spec(task: str | None = None, profile: str | None = None) -> dict | None:
+    """The profile's persona spec, or None.
+
+    config/tasks/<task>/profiles/<profile>/persona_spec.json: {"requested": {trait: 1-7},
+    "extra_notes": ""}. When it exists the generator is told the character trait by trait
+    (the rubric's behavior at each REQUESTED level) instead of by free-text tone notes and a
+    numeric profile; scripts/tune_spec.py adjusts the requested levels until the MEASURED
+    scores hit the targets."""
+    path = os.path.join(profile_dir(task or _active_task, profile or _active_profile or ""), "persona_spec.json")
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        spec = json.load(f)
+    requested = spec.get("requested", {})
+    if set(requested) != set(TRAIT_DIMENSIONS) or not all(isinstance(v, int) and 1 <= v <= 7 for v in requested.values()):
+        raise ValueError(f"{path}: 'requested' needs an integer 1-7 for each of {TRAIT_DIMENSIONS}")
+    return spec
+
+
+def save_persona_spec(spec: dict, task: str | None = None, profile: str | None = None) -> None:
+    path = os.path.join(profile_dir(task or _active_task, profile or _active_profile), "persona_spec.json")
+    with open(path, "w") as f:
+        json.dump(spec, f, indent=2)
+        f.write("\n")
 
 
 def load_voice_samples(task: str | None = None, profile: str | None = None) -> dict | None:

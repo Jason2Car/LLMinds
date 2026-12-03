@@ -28,7 +28,7 @@ def main():
             start = json.loads(first)
         except json.JSONDecodeError:
             start = {}
-        key = (start.get("rubric"), start.get("evaluator_prompt"), start.get("evaluator_model"))
+        key = (start.get("rubric"), start.get("evaluator_prompt"), start.get("evaluator_model"), start.get("evaluator_temperature"))
         name = os.path.relpath(path, folder)
         groups[key].append(f"{name} ({start.get('task', '?')}/{start.get('profile', '?')})")
 
@@ -36,8 +36,8 @@ def main():
         print(f"No logs found under {folder}")
         return
     for i, (key, logs) in enumerate(sorted(groups.items(), key=lambda kv: -len(kv[1])), 1):
-        rubric, prompt, model = key
-        label = "recorded before fingerprints existed" if rubric is None else f"rubric {rubric}, prompt {prompt}, model {model}"
+        rubric, prompt, model, temperature = key
+        label = "recorded before fingerprints existed" if rubric is None else f"rubric {rubric}, prompt {prompt}, model {model}, temperature {'default (not recorded)' if temperature is None else temperature}"
         print(f"Group {i}: {len(logs)} log(s) -- {label}")
         for entry in logs:
             print(f"   {entry}")

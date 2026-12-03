@@ -89,7 +89,7 @@ def format_attempt_history(attempts: list, current_notes: str) -> str:
             else:
                 misses = ", ".join(f"{m['trait']} scored {m['score']} (target {m['target']})" for m in a["misses"][:3])
                 outcome = f"failed: {misses}"
-            lines.append(f"  round {a['round']}: {outcome}")
+            lines.append(f"  round {a['round']}: {a['summary'] if a.get('summary') else outcome}")
     return "\n".join(lines)
 
 
