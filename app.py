@@ -598,7 +598,11 @@ def main():
                 tts_seconds = _say(response)
                 _log_turn(user_message, {
                     "response": response,
+                    # Live mode makes no evaluator call, so the evaluation
+                    # fields _log_turn records are empty (same shapes).
                     "scores": {},
+                    "reasoning": {},
+                    "misses": [],
                     "worst_trait": None,
                     "worst_excess": None,
                     "iterations_used": 0,
