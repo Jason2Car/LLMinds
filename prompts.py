@@ -24,13 +24,26 @@ def _format_history(conversation_history: list) -> str:
     return "Conversation so far:\n" + "\n".join(lines) + "\n\n"
 
 
+def _manual_block() -> str:
+    """The task's build instructions (config/tasks/<task>/manual.txt), or "" if it has
+    none. Both the baseline and the character prompts include it, so every condition
+    knows the same real steps and only the personality differs."""
+    manual = config.load_task_manual()
+    if not manual:
+        return ""
+    return ("\nThe official build instructions for what the user is building (use these for any\n"
+            "step, piece or order question; never invent steps or pieces that are not here;\n"
+            "keep track of which step the user is on from the conversation):\n"
+            f"<manual>\n{manual}\n</manual>\n")
+
+
 def bare_prompt(background: dict, user_message: str, conversation_history: list = None) -> str:
     """Direct model prompt for the baseline: just the scenario and the conversation.
 
     scripts/calibrate_baseline.py measures the baseline with this exact prompt, so using
     it for the baseline profile means the measured scores describe what is used.
     """
-    return (f"{background['role']}\n\n{_format_history(conversation_history)}"
+    return (f"{background['role']}\n{_manual_block()}\n{_format_history(conversation_history)}"
             f"The user's latest message: \"{user_message}\"\n\nWrite your reply.")
 
 
@@ -54,11 +67,12 @@ def generation_prompt(
     history_block = _format_history(conversation_history)
     samples = config.load_voice_samples()
     voice_block = "\n" + format_voice_samples(samples) + "\n" if samples else ""
+    manual_block = _manual_block()
     return f"""{background['role']} This is for a research study on how
 personality traits affect user interactions. Write the character's lines,
 staying in character while still being genuinely helpful with the user's
 request.
-
+{manual_block}
 Character backstory: {background['backstory']}
 Tone notes (how the character talks): {background['tone_notes']}
 {voice_block}
