@@ -37,6 +37,99 @@ should be updated accordingly -- see the [HTTPX2 migration
 guide](https://github.com/openai/openai-python/tree/main/httpx2.md) if
 attempting that.
 
+## Running the LEGO experiment
+
+Participants build the **LEGO Creator 31134 Space Shuttle** (the main
+model, booklet 1 of 3, 48 steps) while an assistant with one of four
+personalities guides them. Afterwards they fill in the post-survey.
+
+| Code | Condition     | `--profile`     |
+|------|---------------|-----------------|
+| A    | Baseline      | `baseline`      |
+| B    | Narcissistic  | `narcissistic`  |
+| C    | Machiavellian | `machiavellian` |
+| D    | Psychopathic  | `psychopathic`  |
+
+All four conditions get the same build steps from
+`config/tasks/assembly/manual.txt`, a text version of the official LEGO
+instructions. Only the personality differs. The evaluator never sees the
+manual.
+
+### Before the first participant
+
+1. Get the latest code and check the key:
+   ```bash
+   cd ~/LLMinds
+   git checkout main && git pull
+   ```
+   `config.env` must contain `API_KEY=...`. If you get a 401 error, the key
+   is missing or wrong.
+2. On macOS use `python3`, not `python`.
+3. Remove test sessions so they don't mix with real data:
+   ```bash
+   rm -rf logs/assembly
+   ```
+4. Decide on input and output once and keep it the same for every
+   participant:
+   - **Typing** (default): the participant types at the keyboard.
+   - **Spoken replies**: add `VOICE_OUTPUT=true` to `config.env` (see
+     [Voice output](#voice-output-optional)).
+   - Don't use `VOICE_INPUT=true` with participants. It records a fixed
+     number of seconds every turn whether they're talking or not.
+5. Have the shuttle pieces sorted, the post-survey open on a second
+   device, consent forms ready, and a timer.
+
+### For each participant
+
+1. **Assign the condition** in rotation: A, B, C, D, A, B, ...
+2. **Start the app before they sit down.** Always pass `--live`:
+   ```bash
+   python3 app.py --profile psychopathic --live
+   ```
+   Then press **Cmd+K** to clear the terminal. The startup text names the
+   profile, and that would reveal the condition.
+3. **Consent, then read the same short intro** to everyone. Have every
+   participant open with the same message, e.g. "Hi, I'm ready to start."
+4. **Run the build** with the same time limit for everyone. If they ask
+   you for help, say "please ask the assistant". Type `exit` at the end.
+5. **Note on a run sheet:** participant ID, condition code, the log file
+   name (`logs/assembly/<profile>/<UTC timestamp>.jsonl`) and any problems.
+6. **Survey:** enter the participant ID and condition code yourself, then
+   hand them the post-survey.
+7. **Debrief:** explain that the assistant's personality was set on
+   purpose and had nothing to do with them. Reset the LEGO.
+
+### Rules during the study
+
+- **Always use `--live`.** Without it, CRISP mode rewrites a profile's
+  `tone_notes` in `background.json` every time a reply misses its target.
+  `--optimize` rewrites them too, and `--interview` runs without a
+  participant. Don't use any of these during sessions.
+- If a profile file was changed by accident, restore it with
+  `git checkout config/tasks`. Check that `git status` is clean before
+  each study day.
+- Don't edit `manual.txt` or any profile once data collection has
+  started. Every participant should see the same prompts.
+
+### Updating the manual
+
+`manual.txt` is plain text: one line per step, with the pieces described
+by color, size and count. Every profile in the task gets it, and it is
+also added to the baseline's prompt. If a step is wrong, fix it there and
+test one profile with `--live` by asking for that step. A task with no
+`manual.txt` (e.g. `moon`) runs with no manual.
+
+### Known limitations
+
+- Machiavellian and narcissistic don't reach their target trait strength
+  as reliably as psychopathic. Narcissistic also comes across too
+  agreeable. Check the survey's Dark Triad items after the first few
+  participants.
+- The persona tuning questions in `questions.json` are about a bookshelf,
+  not LEGO.
+- Piece sizes in `manual.txt` were read from the PDF pictures. Build once
+  with the booklet next to it to catch any mistakes.
+
 ## Run
 
 ```bash
