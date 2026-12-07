@@ -232,6 +232,18 @@ def load_task_note(task: str | None = None) -> str:
         return f.read().strip()
 
 
+def load_task_manual(task: str | None = None) -> str:
+    """Step-by-step build instructions for the task's object, from
+    config/tasks/<task>/manual.txt ("" if the task has none). Shown to the generator for
+    every profile, so all conditions know the same real steps; never shown to the
+    evaluator, which scores personality only."""
+    path = os.path.join(_TASKS_DIR, task or _active_task, "manual.txt")
+    if not os.path.exists(path):
+        return ""
+    with open(path) as f:
+        return f.read().strip()
+
+
 def load_rubric(path: str | None = None) -> dict:
     """Worked examples along the 1-7 scale for each trait (config/rubric.json).
 
