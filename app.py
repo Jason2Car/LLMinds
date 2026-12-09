@@ -26,6 +26,11 @@ from datetime import datetime, timezone
 import config
 import prompts
 from core import CrispSession, evaluator, interviewer, profile, refiner
+from core.metrics import (
+    MAX_PRIORITY_DISTANCE_REGRESSION,
+    priority_candidate_is_better,
+    priority_gap,
+)
 from core.rounds import run_scored_round
 
 _last_result = None
@@ -355,6 +360,25 @@ def _mean_distance(outs):
     return sum(o["evaluation"]["distance"] for o in outs) / len(outs)
 
 
+def _mean_priority_gap(outs, trait, target, at_least):
+    return sum(
+        priority_gap(o["evaluation"]["scores"], target, trait, at_least) for o in outs
+    ) / len(outs)
+
+
+def _active_priority_trait(outs, settings, target):
+    if not settings["climb_priority_first"]:
+        return None
+    return next(
+        (
+            trait for trait in settings["priority"]
+            if _mean_priority_gap(outs, trait, target, settings["at_least"])
+            > settings["tolerances"][trait]
+        ),
+        None,
+    )
+
+
 def _hit_rate(outs):
     return sum(o["evaluation"]["hits_target"] for o in outs) / len(outs)
 
@@ -376,20 +400,28 @@ def _log_outs(outs, step, tag, accepted):
 
 def run_climb(target: dict, exchanges: int, max_steps: int, eval_interviews: int,
               stop_distance: float, confirm_rounds: int, min_gain: float = 0.05):
-    """Hill-climbing optimizer: a refinement is KEPT only if it brings the character closer to the target.
+    """Hill-climbing optimizer: optionally prioritize the first out-of-range priority trait.
 
     The saved notes are the current best. Each step: the refiner proposes a rewrite from the worst
     interview's feedback, the candidate is scored over `eval_interviews` fresh interviews (averaging
-    out evaluator and sampling noise), and it replaces the current notes only if its mean distance to
-    the target is lower by at least `min_gain`. Otherwise the previous notes are restored and the
-    refiner is told the attempt did not help. Stops when the mean distance is <= `stop_distance`
-    or after `max_steps` candidates, then optionally re-measures the final notes over
-    `confirm_rounds` further interviews. The final notes are always the best measured ones."""
+    out evaluator and sampling noise). While a priority trait is out of range, a candidate must
+    improve its mean gap by `min_gain` and may worsen total distance by at most 0.1. Otherwise,
+    candidates must improve total distance by `min_gain`. Stops when the priority traits are in range
+    and mean distance is <= `stop_distance`, or after `max_steps` candidates."""
     settings = profile.get_search_settings()
     questions = config.load_questions()[: max(1, exchanges)]
     heavy = tuple(settings["priority"])
+    if settings["climb_priority_first"] and settings["priority"]:
+        acceptance_rule = (
+            f"improve the first out-of-range priority trait ({', '.join(settings['priority'])}) "
+            f"by >= {min_gain}, allowing up to {MAX_PRIORITY_DISTANCE_REGRESSION:.2f} distance regression; "
+            f"once in range, "
+            f"improve total distance by >= {min_gain}"
+        )
+    else:
+        acceptance_rule = f"improve total distance by >= {min_gain}"
     print(f"\nClimb mode: {len(questions)} exchanges per interview, {eval_interviews} interview(s) per candidate, "
-          f"accept a candidate only if mean distance to target drops by >= {min_gain}; stop at distance <= "
+          f"acceptance: {acceptance_rule}; stop at distance <= "
           f"{stop_distance} or after {max_steps} candidates"
           + (f"; final check over {confirm_rounds} interviews." if confirm_rounds else "."))
     print(f"Evaluation setup: rubric {config.rubric_fingerprint()}, prompt {prompts.evaluator_prompt_fingerprint()}, "
@@ -406,7 +438,8 @@ def run_climb(target: dict, exchanges: int, max_steps: int, eval_interviews: int
     attempts = [{"round": 0, "notes": current_notes, "passed": all(evaluator.within_tolerance(o["evaluation"]) for o in cur_outs),
                  "misses": [], "summary": f"distance {cur_d:.2f} (the starting notes)"}]
     for step in range(1, max_steps + 1):
-        if cur_d <= stop_distance:
+        active_priority = _active_priority_trait(cur_outs, settings, target)
+        if cur_d <= stop_distance and active_priority is None:
             print(f"\nDistance {cur_d:.2f} <= {stop_distance}: target reached.")
             break
         worst = max(cur_outs, key=lambda o: o["evaluation"]["distance"])
@@ -425,17 +458,34 @@ def run_climb(target: dict, exchanges: int, max_steps: int, eval_interviews: int
             print("No interview completed for this candidate; keeping the current notes.")
             continue
         d = _mean_distance(outs)
-        accepted = d <= cur_d - min_gain
+        if active_priority:
+            current_gap = _mean_priority_gap(cur_outs, active_priority, target, settings["at_least"])
+            candidate_gap = _mean_priority_gap(outs, active_priority, target, settings["at_least"])
+            accepted = priority_candidate_is_better(current_gap, candidate_gap, cur_d, d, min_gain)
+            decision = (
+                f"priority {active_priority} gap {current_gap:.2f} -> {candidate_gap:.2f}; "
+                f"distance {cur_d:.2f} -> {d:.2f}"
+            )
+        else:
+            priority_in_range = not settings["climb_priority_first"] or all(
+                _mean_priority_gap(outs, trait, target, settings["at_least"])
+                <= settings["tolerances"][trait]
+                for trait in settings["priority"]
+            )
+            accepted = d <= cur_d - min_gain and priority_in_range
+            decision = f"distance {cur_d:.2f} -> {d:.2f}"
+            if settings["climb_priority_first"] and not priority_in_range:
+                decision += "; priority trait moved out of range"
         _log_outs(outs, step, "k", accepted)
         attempts.append({"round": step, "notes": candidate, "passed": False,
                          "misses": worst["evaluation"]["misses"],
-                         "summary": f"distance {d:.2f} vs {cur_d:.2f} before: " + ("ACCEPTED" if accepted else "REJECTED, no closer to the target")})
+                         "summary": f"{decision}: " + ("ACCEPTED" if accepted else "REJECTED")})
         if accepted:
-            print(f"ACCEPTED: distance {cur_d:.2f} -> {d:.2f} ({_hit_rate(outs):.0%} of interviews on target).")
+            print(f"ACCEPTED: {decision} ({_hit_rate(outs):.0%} of interviews on target).")
             current_notes, cur_outs, cur_d = candidate, outs, d
         else:
             config.save_tone_notes(current_notes)
-            print(f"REJECTED: distance {d:.2f} is not at least {min_gain} below {cur_d:.2f}; restored the previous notes.")
+            print(f"REJECTED: {decision} did not meet the acceptance rule; restored the previous notes.")
         if _log_file:
             _log_file.write(json.dumps({"type": "climb_step", "step": step, "candidate_distance": d,
                                         "current_distance": cur_d, "accepted": accepted}) + "\n")

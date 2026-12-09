@@ -32,6 +32,8 @@ def get_search_settings() -> dict:
         "non_gating": weights.get("non_gating", []),
         # Traits the refiner works on first, in order, when several are out of range.
         "priority": weights.get("priority", []),
+        # Whether climb acceptance should prioritize the first out-of-range trait.
+        "climb_priority_first": weights.get("climb_priority_first", False),
         "max_iterations": weights["max_iterations"],
         "broad_search_deviation_threshold": weights["broad_search_deviation_threshold"],
     }

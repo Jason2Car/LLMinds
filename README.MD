@@ -386,8 +386,11 @@ logs/                       conversation logs (git-ignored)
   | `priority` | yes | as above | first, whenever it is out of range |
   | `non_gating` | yes | no | no |
 
-  `priority` only orders the work: once the priority trait is in range, the
-  refiner moves on to any other out-of-range trait.
+  `priority` orders refiner work. Profiles can set `climb_priority_first` to
+  make `--strategy climb` use the first out-of-range priority trait as its main
+  candidate objective: it must improve by at least 0.05, with at most 0.50
+  regression in total distance. Once priority traits are in range, climb returns
+  to aggregate-distance acceptance and keeps them in range.
 - `config/tasks/<task>/evaluator_note.txt` (optional) -- scoring guidance shown to
   the evaluator for every profile of that task. The moon task's note says the
   character's assigned job is to persuade, so plain advocacy and urgency are not

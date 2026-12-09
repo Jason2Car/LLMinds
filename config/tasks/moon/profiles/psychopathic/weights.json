@@ -1,7 +1,7 @@
 {
   "target_profile": {
-    "openness": 5,
-    "conscientiousness": 6,
+    "openness": 3,
+    "conscientiousness": 4,
     "extraversion": 4,
     "agreeableness": 3,
     "neuroticism": 3,
@@ -27,6 +27,7 @@
   "priority": [
     "psychopathy"
   ],
+  "climb_priority_first": true,
   "non_gating": [
     "agreeableness",
     "neuroticism",
