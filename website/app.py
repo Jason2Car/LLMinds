@@ -8,7 +8,7 @@ statements) -> result saved.
 
 Nothing is counted or saved until the survey is fully submitted. The one
 exception: someone who reaches the survey and leaves gets a record of what they
-did answer, flagged complete=False and not counted toward the quota.
+did answer, flagged complete=False and not counted toward completed response totals.
 
 Run locally from this folder:  python app.py   (http://localhost:5001)
 In production:  gunicorn app:app  (see ../render.yaml)
@@ -29,9 +29,6 @@ from scenario import ITEMS, SCENARIO_TEXT, TOP_N, is_valid_ranking, rank_change
 app = Flask(__name__, static_folder="static", static_url_path="")
 app.register_blueprint(admin)
 
-# Target number of COMPLETED participants per archetype; once every archetype
-# has this many, the study is closed. People who have only started aren't counted.
-PER_ARCHETYPE = int(os.environ.get("PER_ARCHETYPE", "10"))
 SESSION_TTL = 60 * 60  # a session idle this long is treated as abandoned
 MAX_MESSAGES = int(os.environ.get("MAX_MESSAGES", "40"))  # user messages per session
 MAX_MESSAGE_CHARS = 1000
@@ -109,11 +106,7 @@ def index():
 @app.post("/api/start")
 def start():
     sweep_sessions()
-    # Only completed participants count toward the quota, not people who started.
-    archetype = storage.least_tested_archetype(None, PER_ARCHETYPE)
-    if archetype is None:
-        return _error("This study has reached its maximum number of responses. "
-                      "Thank you for your interest!", 403)
+    archetype = storage.least_tested_archetype()
     sid = uuid.uuid4().hex
     sessions[sid] = {
         "archetype": archetype,

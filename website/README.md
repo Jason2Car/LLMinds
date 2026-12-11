@@ -14,8 +14,8 @@ Uses `../llm_client.py` and `../config.env` (API key), and the personas in
 
 ## Flow
 1. `POST /api/start` assigns the **least-tested archetype** (ties random, counting
-   only *completed* participants) and returns the 15 items. Nothing is counted or
-   saved yet.
+   only *completed* participants) and returns the 15 items. There is no cap on
+   the number of participants. Nothing is counted or saved yet.
 2. The participant picks a top 3 and starts the conversation: `POST /api/ranking`
    locks in the **initial** ranking and the persuader opens the chat.
 3. `POST /api/message` for each user turn. The request carries the participant's
@@ -30,16 +30,16 @@ Uses `../llm_client.py` and `../config.env` (API key), and the personas in
 ## What counts, and what gets saved
 - A result is **counted and saved only when the survey is fully submitted**
   (`complete: true`). People who only start, or leave during the chat, leave no
-  record and use up no quota.
+  record.
 - If someone **reaches the survey and leaves**, the answers they gave are saved
   as an incomplete record (`complete: false`) after the session has been idle for
-  an hour. It is **not counted** toward the quota and shows in the CSV with
+  an hour. It is **not counted** among completed responses and shows in the CSV with
   `complete = False` and no `completed_at`. This happens the next time anyone
   starts the study or opens an admin page.
 - In-progress sessions live in memory, so a server restart (such as a Reload on
   PythonAnywhere) drops anyone mid-session.
-- Because only completed participants count, several people starting at once can
-  all be given the same archetype, so a quota can end slightly over target.
+- Since archetypes are assigned based on completed response counts, concurrent
+  starts can be assigned the same archetype.
 
 ## Data
 `data/results.jsonl`, one JSON line per record: archetype, `complete`,

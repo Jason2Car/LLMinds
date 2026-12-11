@@ -43,9 +43,8 @@ def _require_password():
 @admin.get("/")
 def dashboard():
     counts = storage.tally()
-    target = int(os.environ.get("PER_ARCHETYPE", "10"))
     rows = "".join(
-        f"<tr><td>{a}</td><td>{n} / {target}</td></tr>" for a, n in counts.items()
+        f"<tr><td>{a}</td><td>{n}</td></tr>" for a, n in counts.items()
     )
     return (
         "<!doctype html><meta charset=utf-8><title>Study admin</title>"
